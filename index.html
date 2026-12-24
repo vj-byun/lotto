@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>숫자 랜덤 생성기</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans KR -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', 'Noto Sans KR', sans-serif;
+      background: linear-gradient(160deg, #0284c7 0%, #0ea5e9 45%, #1d4ed8 100%);
+      color: #ffffff;
+      margin: 0;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    /* 숫자 롤링 시 은은한 배경 숫자 연출 */
+    .ghost-number {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      font-weight: 800;
+      letter-spacing: -0.04em;
+      pointer-events: none;
+      user-select: none;
+      color: rgba(255, 255, 255, 0.16);
+      line-height: 1;
+    }
+    /* 숫자 팝 애니메이션 */
+    @keyframes popIn {
+      0% { transform: scale(0.86); opacity: 0.6; }
+      60% { transform: scale(1.06); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop {
+      animation: popIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    /* 커스텀 스크롤바 */
+    .custom-scroll::-webkit-scrollbar {
+      height: 5px;
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.35);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-between p-4 sm:p-6 select-none">
+
+  <!-- 상단 헤더 -->
+  <header class="w-full max-w-md flex items-center justify-between pt-1 pb-2">
+    <div class="flex items-center gap-2.5">
+      <div class="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur border border-white/30 flex items-center justify-center shadow-lg">
+        <span class="text-lg font-extrabold tracking-tighter">23</span>
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-bold leading-tight tracking-tight">숫자 랜덤</h1>
+        <p class="text-[11px] text-sky-100/90">간편한 난수 생성기</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <button id="btnSoundToggle" type="button" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold flex items-center gap-1 transition active:scale-95" title="소리 켜기/끄기">
+        <span id="soundIcon">🔊</span>
+        <span id="soundLabel">소리</span>
+      </button>
+      <button id="btnResetAll" type="button" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold transition active:scale-95" title="초기화">
+        초기화
+      </button>
+      <button id="btnCopyResult" type="button" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-xs font-semibold transition active:scale-95">
+        복사
+      </button>
+    </div>
+  </header>
+
+  <!-- 메인 숫자 디스플레이 카드 (앱 아이콘 스타일) -->
+  <main class="w-full max-w-md flex-1 flex flex-col items-center justify-center gap-5 my-3">
+    <div id="displayCard" class="relative w-full aspect-[4/3] max-h-[300px] rounded-[2rem] bg-gradient-to-b from-sky-300/30 via-sky-500/20 to-blue-900/35 border border-white/30 shadow-2xl backdrop-blur-md flex flex-col items-center justify-center overflow-hidden cursor-pointer active:scale-[0.99] transition" title="터치하여 숫자 뽑기">
+      <!-- 위/아래 흐릿한 숫자 장식 (참고 앱 아이콘 느낌) -->
+      <div id="ghostTop" class="ghost-number top-3 text-6xl sm:text-7xl">89</div>
+      <div id="ghostBottom" class="ghost-number bottom-3 text-6xl sm:text-7xl">57</div>
+
+      <!-- 단일 결과 표시 -->
+      <div id="singleResult" class="relative z-10 text-8xl sm:text-9xl font-extrabold tracking-tight drop-shadow-[0_6px_18px_rgba(0,0,0,0.28)]">
+        0
+      </div>
+
+      <!-- 다중 결과 표시 (2개 이상 뽑을 때) -->
+      <div id="multiResult" class="hidden relative z-10 w-full px-5 flex flex-wrap items-center justify-center gap-2.5 max-h-[210px] overflow-y-auto custom-scroll"></div>
+
+      <!-- 하단 안내 배지 -->
+      <span class="relative z-10 mt-2 px-3 py-1 rounded-full bg-black/15 text-[11px] font-medium text-sky-50/90">
+        화면을 터치하거나 아래 버튼을 누르세요
+      </span>
+    </div>
+
+    <!-- 생성 버튼 -->
+    <button id="btnGenerate" type="button" class="w-full py-4 rounded-2xl bg-white text-blue-700 hover:bg-sky-50 active:scale-[0.98] font-extrabold text-lg tracking-tight shadow-xl shadow-blue-950/30 transition flex items-center justify-center gap-2">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+      </svg>
+      숫자 뽑기
+    </button>
+
+    <!-- 범위 및 옵션 설정 카드 -->
+    <section class="w-full bg-white/15 backdrop-blur-md border border-white/25 rounded-3xl p-4 flex flex-col gap-3.5 shadow-lg">
+      <!-- 최소 / 최대 / 개수 -->
+      <div class="grid grid-cols-3 gap-2.5">
+        <div class="flex flex-col gap-1">
+          <label for="inputMin" class="text-[11px] font-semibold text-sky-100 pl-1">최소값</label>
+          <input id="inputMin" type="number" value="1" class="w-full px-3 py-2.5 rounded-xl bg-white/95 text-slate-900 font-bold text-center text-base outline-none focus:ring-2 focus:ring-sky-300 shadow-inner" />
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="inputMax" class="text-[11px] font-semibold text-sky-100 pl-1">최대값</label>
+          <input id="inputMax" type="number" value="100" class="w-full px-3 py-2.5 rounded-xl bg-white/95 text-slate-900 font-bold text-center text-base outline-none focus:ring-2 focus:ring-sky-300 shadow-inner" />
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="inputCount" class="text-[11px] font-semibold text-sky-100 pl-1">뽑을 개수</label>
+          <input id="inputCount" type="number" min="1" max="50" value="1" class="w-full px-3 py-2.5 rounded-xl bg-white/95 text-slate-900 font-bold text-center text-base outline-none focus:ring-2 focus:ring-sky-300 shadow-inner" />
+        </div>
+      </div>
+
+      <!-- 빠른 프리셋 -->
+      <div class="flex items-center gap-1.5 overflow-x-auto custom-scroll pb-0.5">
+        <button type="button" data-min="1" data-max="10" data-count="1" class="preset-btn shrink-0 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-semibold transition">1~10</button>
+        <button type="button" data-min="1" data-max="45" data-count="6" class="preset-btn shrink-0 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-semibold transition">로또 (6개)</button>
+        <button type="button" data-min="1" data-max="100" data-count="1" class="preset-btn shrink-0 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-semibold transition">1~100</button>
+        <button type="button" data-min="0" data-max="9" data-count="1" class="preset-btn shrink-0 px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-xs font-semibold transition">0~9</button>
+      </div>
+
+      <!-- 체크 옵션 -->
+      <div class="flex items-center justify-between gap-2 pt-1 border-t border-white/20 text-xs">
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input id="chkNoDuplicate" type="checkbox" checked class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          <span class="font-medium text-sky-50">중복 숫자 제외</span>
+        </label>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input id="chkSortAsc" type="checkbox" class="w-4 h-4 rounded accent-sky-400 cursor-pointer" />
+          <span class="font-medium text-sky-50">오름차순 정렬</span>
+        </label>
+      </div>
+
+      <!-- 로또 고급 필터 패널 (로또 버튼 클릭 시 기본 세팅 & 자동 표시) -->
+      <div id="lottoFilterPanel" class="hidden pt-2.5 border-t border-white/25 flex flex-col gap-2.5 text-xs">
+        <div class="flex items-center justify-between">
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input id="chkLottoFilter" type="checkbox" checked class="w-4 h-4 rounded accent-amber-400 cursor-pointer" />
+            <span class="font-bold text-amber-200">로또 고급 필터 적용</span>
+          </label>
+          <span class="text-[10px] text-sky-100/80">1~45 · 6개 전용</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="bg-black/15 rounded-xl px-2.5 py-2 flex flex-col gap-1">
+            <span class="text-[10px] text-sky-100/80">총합계 범위</span>
+            <div class="flex items-center gap-1">
+              <input id="inputSumMin" type="number" value="100" class="w-full px-1.5 py-1 rounded-lg bg-white/95 text-slate-900 font-bold text-center text-xs outline-none" />
+              <span>~</span>
+              <input id="inputSumMax" type="number" value="180" class="w-full px-1.5 py-1 rounded-lg bg-white/95 text-slate-900 font-bold text-center text-xs outline-none" />
+            </div>
+          </div>
+          <div class="bg-black/15 rounded-xl px-2.5 py-2 flex flex-col gap-1">
+            <span class="text-[10px] text-sky-100/80">AC 값 (최소)</span>
+            <input id="inputAcMin" type="number" min="0" max="10" value="6" class="w-full px-1.5 py-1 rounded-lg bg-white/95 text-slate-900 font-bold text-center text-xs outline-none" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="bg-black/15 rounded-xl px-2.5 py-2 flex flex-col gap-1">
+            <span class="text-[10px] text-sky-100/80">홀짝 비율 허용</span>
+            <div class="flex items-center justify-between text-[11px] font-semibold">
+              <label class="flex items-center gap-1"><input type="checkbox" class="odd-even-opt accent-sky-400" value="2:4" checked />2:4</label>
+              <label class="flex items-center gap-1"><input type="checkbox" class="odd-even-opt accent-sky-400" value="3:3" checked />3:3</label>
+              <label class="flex items-center gap-1"><input type="checkbox" class="odd-even-opt accent-sky-400" value="4:2" checked />4:2</label>
+            </div>
+          </div>
+          <div class="bg-black/15 rounded-xl px-2.5 py-2 flex flex-col gap-1">
+            <span class="text-[10px] text-sky-100/80">고저 비율 허용 (1~22/23~45)</span>
+            <div class="flex items-center justify-between text-[11px] font-semibold">
+              <label class="flex items-center gap-1"><input type="checkbox" class="high-low-opt accent-sky-400" value="2:4" checked />2:4</label>
+              <label class="flex items-center gap-1"><input type="checkbox" class="high-low-opt accent-sky-400" value="3:3" checked />3:3</label>
+              <label class="flex items-center gap-1"><input type="checkbox" class="high-low-opt accent-sky-400" value="4:2" checked />4:2</label>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-[10px] text-center">
+          <div class="bg-black/15 rounded-xl px-2 py-1.5">
+            <div class="text-sky-100/80 mb-0.5">같은 끝수</div>
+            <div class="font-bold text-white">최대 2개</div>
+          </div>
+          <div class="bg-black/15 rounded-xl px-2 py-1.5">
+            <div class="text-sky-100/80 mb-0.5">궁합수</div>
+            <div class="font-bold text-white">1쌍+ 우선</div>
+          </div>
+          <div class="bg-black/15 rounded-xl px-2 py-1.5">
+            <div class="text-sky-100/80 mb-0.5">연속 번호</div>
+            <div class="font-bold text-white">3연속 제외</div>
+          </div>
+        </div>
+
+        <!-- 최근 뽑힌 로또 번호 분석 요약 -->
+        <div id="lottoStatsBox" class="hidden bg-white/15 border border-white/25 rounded-xl p-2.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]"></div>
+      </div>
+    </section>
+
+    <!-- 최근 기록 -->
+    <section class="w-full bg-white/10 backdrop-blur border border-white/20 rounded-2xl p-3.5">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-xs font-bold text-sky-100">최근 기록</span>
+        <button id="btnClearHistory" type="button" class="text-[11px] text-sky-100/80 hover:text-white underline transition">
+          기록 지우기
+        </button>
+      </div>
+      <div id="historyList" class="flex flex-wrap gap-1.5 min-h-[28px] text-xs text-sky-100/70">
+        아직 뽑은 기록이 없습니다.
+      </div>
+    </section>
+  </main>
+
+  <!-- 토스트 메시지 -->
+  <div id="toast" class="pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900/90 text-white text-xs font-semibold shadow-xl opacity-0 transition-opacity duration-200"></div>
+
+  <script>
+    /**
+     * 숫자 랜덤 생성기 (Pretty Random 스타일)
+     * - Web Crypto API 기반 균등 난수 생성 (가능 시 우선 사용)
+     * - Web Audio API 효과음 내장 (별도 오디오 파일 불필요)
+     */
+
+    const els = {
+      displayCard: document.getElementById('displayCard'),
+      ghostTop: document.getElementById('ghostTop'),
+      ghostBottom: document.getElementById('ghostBottom'),
+      singleResult: document.getElementById('singleResult'),
+      multiResult: document.getElementById('multiResult'),
+      btnGenerate: document.getElementById('btnGenerate'),
+      btnResetAll: document.getElementById('btnResetAll'),
+      btnCopyResult: document.getElementById('btnCopyResult'),
+      btnSoundToggle: document.getElementById('btnSoundToggle'),
+      soundIcon: document.getElementById('soundIcon'),
+      soundLabel: document.getElementById('soundLabel'),
+      inputMin: document.getElementById('inputMin'),
+      inputMax: document.getElementById('inputMax'),
+      inputCount: document.getElementById('inputCount'),
+      chkNoDuplicate: document.getElementById('chkNoDuplicate'),
+      chkSortAsc: document.getElementById('chkSortAsc'),
+      presetBtns: document.querySelectorAll('.preset-btn'),
+      lottoFilterPanel: document.getElementById('lottoFilterPanel'),
+      chkLottoFilter: document.getElementById('chkLottoFilter'),
+      inputSumMin: document.getElementById('inputSumMin'),
+      inputSumMax: document.getElementById('inputSumMax'),
+      inputAcMin: document.getElementById('inputAcMin'),
+      oddEvenOpts: document.querySelectorAll('.odd-even-opt'),
+      highLowOpts: document.querySelectorAll('.high-low-opt'),
+      lottoStatsBox: document.getElementById('lottoStatsBox'),
+      historyList: document.getElementById('historyList'),
+      btnClearHistory: document.getElementById('btnClearHistory'),
+      toast: document.getElementById('toast')
+    };
+
+    // 로또 대표 참고 데이터 (핫수 / 콜드수 / 궁합수 쌍)
+    const LOTTO_HOT_NUMS = new Set([1, 3, 12, 13, 17, 18, 20, 27, 33, 34, 39, 40, 43, 45]);
+    const LOTTO_COLD_NUMS = new Set([2, 5, 9, 15, 22, 23, 25, 29, 32, 35, 36, 41, 44]);
+    const LOTTO_COMPAT_PAIRS = [
+      [1, 34], [3, 12], [6, 38], [7, 27], [10, 31],
+      [12, 34], [13, 17], [14, 27], [18, 33], [20, 34],
+      [21, 27], [24, 37], [33, 40], [34, 43], [39, 45]
+    ];
+
+    /**
+     * 로또 번호 6개에 대한 종합 분석
+     */
+    function analyzeLotto(nums) {
+      const sorted = [...nums].sort((a, b) => a - b);
+      const sum = sorted.reduce((acc, n) => acc + n, 0);
+      const odd = sorted.filter((n) => n % 2 === 1).length;
+      const even = 6 - odd;
+      const low = sorted.filter((n) => n <= 22).length;
+      const high = 6 - low;
+
+      // AC 값 (산술적 복잡도): 서로 다른 차이의 개수 - (6 - 1)
+      const diffs = new Set();
+      for (let i = 0; i < sorted.length; i++) {
+        for (let j = i + 1; j < sorted.length; j++) {
+          diffs.add(sorted[j] - sorted[i]);
+        }
+      }
+      const ac = diffs.size - 5;
+
+      // 끝수 분포 (동일 끝수 최대 개수)
+      const tailCounts = {};
+      sorted.forEach((n) => {
+        const t = n % 10;
+        tailCounts[t] = (tailCounts[t] || 0) + 1;
+      });
+      const maxSameTail = Math.max(...Object.values(tailCounts));
+
+      // 핫수 / 콜드수 개수
+      const hotCount = sorted.filter((n) => LOTTO_HOT_NUMS.has(n)).length;
+      const coldCount = sorted.filter((n) => LOTTO_COLD_NUMS.has(n)).length;
+
+      // 궁합수 쌍 개수
+      const numSet = new Set(sorted);
+      const compatCount = LOTTO_COMPAT_PAIRS.filter(([a, b]) => numSet.has(a) && numSet.has(b)).length;
+
+      // 최대 연속 번호 개수 계산 (예: 12, 13, 14 -> 3)
+      let maxConsecutive = 1;
+      let currConsecutive = 1;
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i] === sorted[i - 1] + 1) {
+          currConsecutive++;
+          if (currConsecutive > maxConsecutive) maxConsecutive = currConsecutive;
+        } else {
+          currConsecutive = 1;
+        }
+      }
+
+      return { sum, oddEven: `${odd}:${even}`, highLow: `${high}:${low}`, ac, maxSameTail, hotCount, coldCount, compatCount, maxConsecutive };
+    }
+
+    /**
+     * 로또 고급 필터 조건 만족 여부 검사
+     */
+    function passesLottoFilter(nums) {
+      const stats = analyzeLotto(nums);
+      const sumMin = parseInt(els.inputSumMin.value, 10) || 100;
+      const sumMax = parseInt(els.inputSumMax.value, 10) || 180;
+      const acMin = parseInt(els.inputAcMin.value, 10);
+      const allowedOddEven = Array.from(els.oddEvenOpts).filter((el) => el.checked).map((el) => el.value);
+      const allowedHighLow = Array.from(els.highLowOpts).filter((el) => el.checked).map((el) => el.value);
+
+      if (stats.sum < sumMin || stats.sum > sumMax) return false;
+      if (!isNaN(acMin) && stats.ac < acMin) return false;
+      if (allowedOddEven.length > 0 && !allowedOddEven.includes(stats.oddEven)) return false;
+      if (allowedHighLow.length > 0 && !allowedHighLow.includes(stats.highLow)) return false;
+      if (stats.maxSameTail > 2) return false;
+      if (stats.maxConsecutive >= 3) return false; // 3개 이상 연속 번호 제외
+      return true;
+    }
+
+    /**
+     * 로또 분석 결과 요약 박스 렌더링
+     */
+    function renderLottoStats(nums) {
+      if (nums.length !== 6) {
+        els.lottoStatsBox.classList.add('hidden');
+        return;
+      }
+      const s = analyzeLotto(nums);
+      els.lottoStatsBox.classList.remove('hidden');
+      els.lottoStatsBox.innerHTML = `
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">총합계</span><strong>${s.sum}</strong></div>
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">홀짝</span><strong>${s.oddEven}</strong></div>
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">고저</span><strong>${s.highLow}</strong></div>
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">AC 값</span><strong>${s.ac}</strong></div>
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">같은끝수</span><strong>최대 ${s.maxSameTail}</strong></div>
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">연속수</span><strong>최대 ${s.maxConsecutive}</strong></div>
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">궁합수</span><strong>${s.compatCount}쌍</strong></div>
+        <div class="bg-black/20 rounded-lg px-2 py-1 text-center"><span class="text-sky-100/75 block text-[10px]">핫/콜드</span><strong>${s.hotCount}/${s.coldCount}</strong></div>
+      `;
+    }
+
+    let soundEnabled = true;
+    let isRolling = false;
+    let lastResults = [0];
+    let historyItems = [];
+    let toastTimer = null;
+
+    function showToast(msg) {
+      els.toast.textContent = msg;
+      els.toast.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        els.toast.classList.add('opacity-0');
+      }, 1800);
+    }
+
+    /**
+     * 안전한 정수 난수 생성 [min, max]
+     */
+    function randomInt(min, max) {
+      const range = max - min + 1;
+      if (window.crypto && window.crypto.getRandomValues && range > 0 && range < 0xFFFFFFFF) {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return min + (arr[0] % range);
+      }
+      return Math.floor(Math.random() * range) + min;
+    }
+
+    /**
+     * 짧은 경쾌한 효과음 재생
+     */
+    function playBeep(freq = 660, duration = 0.06, volume = 0.12) {
+      if (!soundEnabled) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, ctx.currentTime);
+        gain.gain.setValueAtTime(volume, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + duration);
+        setTimeout(() => ctx.close().catch(() => {}), 150);
+      } catch (_) {}
+    }
+
+    /**
+     * 결과 화면 렌더링 (단일 / 다중)
+     */
+    function renderResults(nums, isFinal = false) {
+      if (nums.length === 1) {
+        els.multiResult.classList.add('hidden');
+        els.singleResult.classList.remove('hidden');
+        els.singleResult.textContent = nums[0];
+        if (isFinal) {
+          els.singleResult.classList.remove('animate-pop');
+          void els.singleResult.offsetWidth;
+          els.singleResult.classList.add('animate-pop');
+        }
+      } else {
+        els.singleResult.classList.add('hidden');
+        els.multiResult.classList.remove('hidden');
+        els.multiResult.innerHTML = '';
+        nums.forEach((n) => {
+          const badge = document.createElement('span');
+          badge.className = 'min-w-[54px] h-[54px] px-3 rounded-2xl bg-white text-blue-700 font-extrabold text-2xl flex items-center justify-center shadow-lg';
+          badge.textContent = n;
+          if (isFinal) badge.classList.add('animate-pop');
+          els.multiResult.appendChild(badge);
+        });
+      }
+    }
+
+    /**
+     * 기록 렌더링
+     */
+    function renderHistory() {
+      if (historyItems.length === 0) {
+        els.historyList.innerHTML = '아직 뽑은 기록이 없습니다.';
+        return;
+      }
+      els.historyList.innerHTML = '';
+      historyItems.slice(0, 12).forEach((entry) => {
+        const chip = document.createElement('span');
+        chip.className = 'px-2.5 py-1 rounded-lg bg-white/20 text-white font-semibold text-xs border border-white/15';
+        chip.textContent = entry.join(', ');
+        els.historyList.appendChild(chip);
+      });
+    }
+
+    /**
+     * 난수 뽑기 (롤링 애니메이션 포함)
+     */
+    function generateNumbers() {
+      if (isRolling) return;
+
+      let min = parseInt(els.inputMin.value, 10);
+      let max = parseInt(els.inputMax.value, 10);
+      let count = parseInt(els.inputCount.value, 10);
+
+      if (isNaN(min)) min = 1;
+      if (isNaN(max)) max = 100;
+      if (isNaN(count) || count < 1) count = 1;
+      if (count > 50) count = 50;
+
+      if (min > max) {
+        [min, max] = [max, min];
+        els.inputMin.value = min;
+        els.inputMax.value = max;
+      }
+
+      const rangeSize = max - min + 1;
+      const noDup = els.chkNoDuplicate.checked;
+      if (noDup && count > rangeSize) {
+        showToast(`중복 제외 시 최대 ${rangeSize}개까지 뽑을 수 있습니다.`);
+        count = rangeSize;
+        els.inputCount.value = count;
+      }
+
+      isRolling = true;
+      let ticks = 0;
+      const totalTicks = 8;
+
+      const timer = setInterval(() => {
+        ticks++;
+        els.ghostTop.textContent = randomInt(min, max);
+        els.ghostBottom.textContent = randomInt(min, max);
+
+        if (ticks < totalTicks) {
+          const temp = [];
+          for (let i = 0; i < Math.min(count, 12); i++) {
+            temp.push(randomInt(min, max));
+          }
+          renderResults(count === 1 ? [temp[0]] : temp, false);
+          playBeep(420 + ticks * 25, 0.035, 0.06);
+        } else {
+          clearInterval(timer);
+          let finalNums = [];
+          const useLottoFilter =
+            els.chkLottoFilter &&
+            els.chkLottoFilter.checked &&
+            min === 1 && max === 45 && count === 6 && noDup;
+
+          if (useLottoFilter) {
+            let bestCandidate = null;
+            let bestCompat = -1;
+            // 조건에 맞는 조합 탐색 (궁합수 1쌍 이상 우선 선택)
+            for (let attempt = 0; attempt < 2500; attempt++) {
+              const set = new Set();
+              while (set.size < 6) set.add(randomInt(1, 45));
+              const cand = [...set];
+              if (passesLottoFilter(cand)) {
+                const st = analyzeLotto(cand);
+                if (st.compatCount >= 1) {
+                  bestCandidate = cand;
+                  break;
+                }
+                if (st.compatCount > bestCompat) {
+                  bestCompat = st.compatCount;
+                  bestCandidate = cand;
+                }
+              }
+            }
+            if (bestCandidate) {
+              finalNums = bestCandidate;
+            } else {
+              const set = new Set();
+              while (set.size < 6) set.add(randomInt(1, 45));
+              finalNums = [...set];
+              showToast('조건이 너무 엄격해 일반 랜덤으로 추출했습니다.');
+            }
+          } else if (noDup) {
+            const set = new Set();
+            while (set.size < count) {
+              set.add(randomInt(min, max));
+            }
+            finalNums.push(...set);
+          } else {
+            for (let i = 0; i < count; i++) {
+              finalNums.push(randomInt(min, max));
+            }
+          }
+
+          if (els.chkSortAsc.checked) {
+            finalNums.sort((a, b) => a - b);
+          }
+
+          lastResults = finalNums;
+          renderResults(finalNums, true);
+          if (min === 1 && max === 45 && count === 6) {
+            renderLottoStats(finalNums);
+          } else {
+            els.lottoStatsBox.classList.add('hidden');
+          }
+          historyItems.unshift(finalNums);
+          if (historyItems.length > 30) historyItems.pop();
+          renderHistory();
+          isRolling = false;
+          playBeep(780, 0.12, 0.14);
+        }
+      }, 65);
+    }
+
+    // 버튼 및 디스플레이 터치 시 숫자 뽑기
+    els.btnGenerate.addEventListener('click', generateNumbers);
+    els.displayCard.addEventListener('click', generateNumbers);
+
+    // 숫자 및 설정 초기화 (공통 함수)
+    function resetToDefault(showFeedback = true) {
+      if (isRolling) return;
+      els.inputMin.value = 1;
+      els.inputMax.value = 100;
+      els.inputCount.value = 1;
+      els.chkNoDuplicate.checked = true;
+      els.chkSortAsc.checked = false;
+      els.lottoFilterPanel.classList.add('hidden');
+      els.lottoStatsBox.classList.add('hidden');
+      els.inputSumMin.value = 100;
+      els.inputSumMax.value = 180;
+      els.inputAcMin.value = 6;
+      els.chkLottoFilter.checked = true;
+      els.oddEvenOpts.forEach((el) => { el.checked = true; });
+      els.highLowOpts.forEach((el) => { el.checked = true; });
+      els.ghostTop.textContent = '89';
+      els.ghostBottom.textContent = '57';
+      lastResults = [0];
+      historyItems = [];
+      renderResults([0], showFeedback);
+      renderHistory();
+      if (showFeedback) {
+        playBeep(520, 0.08, 0.1);
+        showToast('초기화되었습니다.');
+      }
+    }
+
+    els.btnResetAll.addEventListener('click', () => resetToDefault(true));
+
+    // 앱/브라우저를 완전히 종료 후 다시 열었을 때도 항상 초기값으로 시작
+    window.addEventListener('pageshow', () => {
+      resetToDefault(false);
+    });
+    resetToDefault(false);
+
+    els.presetBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const minVal = parseInt(btn.dataset.min, 10);
+        const maxVal = parseInt(btn.dataset.max, 10);
+        const countVal = parseInt(btn.dataset.count, 10);
+        els.inputMin.value = minVal;
+        els.inputMax.value = maxVal;
+        els.inputCount.value = countVal;
+
+        if (minVal === 1 && maxVal === 45 && countVal === 6) {
+          // 로또 (6개) 클릭 시 기본 분석 조건 자동 세팅 (바로 뽑지 않고 대기)
+          els.chkNoDuplicate.checked = true;
+          els.chkSortAsc.checked = true;
+          els.chkLottoFilter.checked = true;
+          els.inputSumMin.value = 100;
+          els.inputSumMax.value = 180;
+          els.inputAcMin.value = 6;
+          els.oddEvenOpts.forEach((el) => { el.checked = true; });
+          els.highLowOpts.forEach((el) => { el.checked = true; });
+          els.lottoFilterPanel.classList.remove('hidden');
+          els.lottoStatsBox.classList.add('hidden');
+          showToast('로또 기본 조건이 세팅되었습니다. 숫자 뽑기나 화면을 터치하세요.');
+        } else {
+          els.lottoFilterPanel.classList.add('hidden');
+          els.lottoStatsBox.classList.add('hidden');
+          showToast(`${btn.textContent} 범위가 적용되었습니다.`);
+        }
+      });
+    });
+
+    els.btnSoundToggle.addEventListener('click', () => {
+      soundEnabled = !soundEnabled;
+      els.soundIcon.textContent = soundEnabled ? '🔊' : '🔇';
+      els.soundLabel.textContent = soundEnabled ? '소리' : '무음';
+      showToast(soundEnabled ? '효과음이 켜졌습니다.' : '효과음이 꺼졌습니다.');
+    });
+
+    els.btnCopyResult.addEventListener('click', () => {
+      const text = lastResults.join(', ');
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(`복사됨: ${text}`);
+      } catch (_) {
+        showToast('복사에 실패했습니다.');
+      }
+      document.body.removeChild(ta);
+    });
+
+    els.btnClearHistory.addEventListener('click', () => {
+      historyItems = [];
+      renderHistory();
+      showToast('기록을 지웠습니다.');
+    });
+  </script>
+</body>
+</html>
