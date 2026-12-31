@@ -94,8 +94,8 @@
           <label class="check"><input id="useFilter" type="checkbox" checked> 고급 필터 적용</label>
         <div id="filterBox" class="flex flex-col gap-2">
           <div class="grid grid-cols-3 gap-2">
-            <label class="label">총합 최소<input id="sumMin" type="number" value="100" class="field"></label>
-            <label class="label">총합 최대<input id="sumMax" type="number" value="180" class="field"></label>
+            <label class="label">총합 최소<input id="sumMin" type="number" value="110" class="field"></label>
+            <label class="label">총합 최대<input id="sumMax" type="number" value="175" class="field"></label>
             <label class="label">AC 값 최소<input id="acMin" type="number" min="0" max="10" value="6" class="field"></label>
           </div>
           <div class="flex justify-between bg-black/15 rounded-xl px-3 py-2"><span>홀:짝</span>
@@ -369,7 +369,7 @@ function buildConditions() {
   if ($('useFilter').checked) {
     const odds = $$('.oe:checked').map((e) => +e.value[0]), highs = $$('.hl:checked').map((e) => +e.value[0]);
     if (!odds.length || !highs.length) throw new Error('홀:짝과 고:저 비율을 각각 하나 이상 선택해 주세요.');
-    const lo = intOr('sumMin', 100), hi = intOr('sumMax', 180), ac = intOr('acMin', 6);
+    const lo = intOr('sumMin', 110), hi = intOr('sumMax', 175), ac = intOr('acMin', 6);
     if (lo > hi) throw new Error(`총합 최소(${lo})가 최대(${hi})보다 큽니다. 총합 범위를 고쳐 주세요.`);
     list.push(
       { name: `총합 ${lo}~${hi}`, ok: (c) => { const v = c[0] + c[1] + c[2] + c[3] + c[4] + c[5]; return v >= lo && v <= hi; } },
