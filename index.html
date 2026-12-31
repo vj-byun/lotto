@@ -34,6 +34,13 @@
     .chip[aria-pressed="true"], .tab[aria-selected="true"] { background: #fff; color: #1d4ed8; }
     .tab { flex: 1; padding: .55rem; border-radius: .75rem; font-weight: 700; font-size: .875rem; }
     .check { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
+    /* 게임 수 선택창 */
+    .picker-open { display: flex; align-items: center; justify-content: center; gap: .75rem; }
+    .picker { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; padding: 1.5rem; background: rgba(0,0,0,.5); }
+    .picker-box { width: 100%; max-width: 17rem; background: #fff; color: #0f172a; border-radius: 1.25rem; padding: .5rem 0; box-shadow: 0 20px 40px rgba(0,0,0,.3); }
+    .picker-row { display: flex; align-items: center; justify-content: space-between; padding: .85rem 2.75rem; font-size: 1.125rem; cursor: pointer; }
+    .picker-row input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #1d4ed8; }
+    .picker-done { display: block; width: 100%; padding: .9rem; border: 0; border-top: 1px solid #e2e8f0; background: transparent; color: #1d4ed8; font-weight: 700; }
   </style>
 </head>
 <body class="flex flex-col items-center p-4 sm:p-6 select-none">
@@ -84,7 +91,7 @@
       <!-- 로또 -->
       <div data-panel="lotto" class="flex flex-col gap-3 text-xs" hidden>
         <div class="grid grid-cols-2 gap-2.5">
-          <label class="label">게임 수<select id="games" class="field"><option value="1">1게임</option><option value="2">2게임 (A~B)</option><option value="3">3게임 (A~C)</option><option value="4">4게임 (A~D)</option><option value="5" selected>5게임 (A~E)</option></select></label>
+          <div class="label">게임 수<select id="games" class="field" hidden><option value="1">1게임</option><option value="2">2게임</option><option value="3">3게임</option><option value="4">4게임</option><option value="5" selected>5게임</option></select><button id="btnGames" type="button" class="field picker-open" aria-haspopup="dialog"><span id="gamesText">5게임</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex-shrink:0"><path d="M2 4.5l5 5 5-5"/></svg></button></div>
           <label class="label">고정수 (최대 5개)<input id="fixed" type="text" placeholder="예: 7, 13" class="field"></label>
         </div>
         <label class="label">제외수<input id="excluded" type="text" placeholder="예: 5, 37" class="field"></label>
@@ -161,6 +168,17 @@
 
     <button id="btnReset" type="button" class="py-3 rounded-2xl border border-white/40 bg-black/15 font-semibold text-sm">설정·기록 초기화</button>
   </main>
+
+  <div id="gamesPicker" class="picker" hidden>
+    <div class="picker-box" role="dialog" aria-modal="true" aria-label="게임 수 선택">
+        <label class="picker-row">1게임<input type="radio" name="gamesPick" value="1"></label>
+        <label class="picker-row">2게임<input type="radio" name="gamesPick" value="2"></label>
+        <label class="picker-row">3게임<input type="radio" name="gamesPick" value="3"></label>
+        <label class="picker-row">4게임<input type="radio" name="gamesPick" value="4"></label>
+        <label class="picker-row">5게임<input type="radio" name="gamesPick" value="5"></label>
+      <button id="btnGamesDone" type="button" class="picker-done">완료</button>
+    </div>
+  </div>
 
   <div id="toast" role="status" class="pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[90vw] px-4 py-2 rounded-xl bg-slate-900/90 text-xs font-semibold opacity-0 transition-opacity"></div>
 
@@ -577,6 +595,7 @@ function renderHistory() {
 }
 
 function syncUI() {
+  $('gamesText').textContent = `${$('games').value}게임`;
   $$('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
   $$('[data-panel]').forEach((p) => p.hidden = p.dataset.panel !== tab);
   $$('.mode').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
@@ -692,6 +711,16 @@ $$('.preset').forEach((b) => b.onclick = () => {
   toast(`${b.textContent} 범위가 적용되었습니다.`);
 });
 $('useFilter').onchange = syncUI;
+$('btnGames').onclick = () => {
+  $$('[name="gamesPick"]').forEach((r) => r.checked = r.value === $('games').value);
+  $('gamesPicker').hidden = false;
+};
+$('btnGamesDone').onclick = () => {
+  $('games').value = $$('[name="gamesPick"]').find((r) => r.checked)?.value ?? $('games').value;
+  $('gamesPicker').hidden = true;
+  syncUI();
+};
+$('gamesPicker').onclick = (e) => { if (e.target === $('gamesPicker')) $('gamesPicker').hidden = true; }; // 바깥을 누르면 취소
 // 홀:짝, 고:저는 각각 하나만 체크 가능 (바꾸려면 먼저 해제)
 ['.oe', '.hl'].forEach((group) => $$(group).forEach((box) => box.addEventListener('change', () => {
   if (box.checked && $$(`${group}:checked`).length > 1) {
