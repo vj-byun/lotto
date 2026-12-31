@@ -108,10 +108,41 @@
             <label class="check"><input type="checkbox" class="hl" value="3:3" checked>3:3</label>
             <label class="check"><input type="checkbox" class="hl" value="4:2" checked>4:2</label>
           </div>
-          <p class="text-xs text-white">같은 끝수 최대 2개 · 3연속 제외 · 궁합수(앱에 저장된 참고값) 우선 · 고 23~45 / 저 1~22</p>
+          <div class="flex flex-col gap-2 bg-black/15 rounded-xl px-3 py-2">
+            <label class="check"><input id="useTail" type="checkbox" checked> 같은 끝수 최대 2개</label>
+            <label class="check"><input id="useRun" type="checkbox" checked> 3연속 번호 제외</label>
+            <label class="check"><input id="useCompat" type="checkbox" checked> 궁합수(앱에 저장된 참고값) 우선</label>
+          </div>
+          <p class="text-xs text-white">고 23~45 / 저 1~22</p>
         </div>
           </div>
         </details>
+
+        <div class="flex flex-col items-start gap-2 border-t border-white/20 pt-3">
+          <label class="check text-sm" style="white-space:nowrap"><input id="useOverlap" type="checkbox"> 게임끼리 겹치는 번호 제한</label>
+          <select id="maxOverlap" class="field" style="width:7.5rem" aria-label="최대 겹침 개수">
+            <option value="0">0개까지</option><option value="1">1개까지</option><option value="2" selected>2개까지</option><option value="3">3개까지</option><option value="4">4개까지</option>
+          </select>
+        </div>
+        <p class="text-xs text-white">똑같은 조합은 이 설정과 상관없이 나오지 않습니다.</p>
+
+        <details id="statsDetails" class="border-t border-white/20 pt-2">
+          <summary id="statsSummary" class="cursor-pointer py-1 text-sm font-bold text-amber-200">최근 회차 통계 (눌러서 보기)</summary>
+          <div class="flex flex-col gap-2 pt-2">
+            <div class="grid grid-cols-2 gap-2">
+              <label class="label">확인할 회차 수<select id="statCount" class="field"><option value="5">5회</option><option value="10" selected>10회</option><option value="20">20회</option><option value="30">30회</option><option value="50">50회</option><option value="100">100회</option></select></label>
+              <label class="label">뽑기에 적용<select id="statMode" class="field"><option value="off" selected>적용 안 함</option><option value="exclude">미출현 제외</option><option value="include">미출현 1개+</option></select></label>
+            </div>
+            <button id="btnStats" type="button" class="chip">최신 자료 불러오기</button>
+            <div id="statsBox" class="flex flex-col gap-2 text-sm"></div>
+            <div id="fileWrap" class="flex flex-col gap-2 bg-black/15 rounded-xl p-3 text-sm" hidden>
+              <b>자료 파일로 불러오기</b>
+              <span>① <a class="underline" href="https://smok95.github.io/lotto/results/all.json" target="_blank" rel="noopener">자료 열기</a> → 파일로 저장<br>② 아래에서 저장한 파일 선택</span>
+              <input id="statsFile" type="file" accept=".json,.txt,application/json,text/plain">
+            </div>
+          </div>
+        </details>
+        <p class="text-xs text-white">궁합수와 출현 통계는 과거 기록을 활용한 참고 자료이며, 당첨 확률을 높이지 않습니다.</p>
       </div>
 
       <!-- 추첨 -->
@@ -205,55 +236,229 @@ function analyze(nums) {
   };
 }
 
+/* ---------- 최근 회차 통계 ---------- */
+const DATA_URL = 'https://smok95.github.io/lotto/results/all.json';
+let draws = null, statsError = '';
+
+// 실패 원인을 단계별로 구분: 접근 → 응답 상태 → 자료 형식
+function statsFail(code, message) { return Object.assign(new Error(message), { code }); }
+
+function parseDraws(text) {
+  let data;
+  try { data = JSON.parse(text); }
+  catch (_) { throw statsFail('형식-JSON', `받은 내용이 JSON 자료가 아닙니다. (앞부분: ${text.trim().slice(0, 40) || '비어 있음'})`); }
+  if (!Array.isArray(data)) throw statsFail('형식-목록', '전체 회차 목록이 아닙니다. all.json 자료인지 확인해 주세요.');
+  const list = data.map((d) => ({ draw_no: Number(d?.draw_no), date: d?.date, numbers: Array.isArray(d?.numbers) ? d.numbers.map(Number) : [] }))
+    .filter((d) => Number.isInteger(d.draw_no) && d.draw_no > 0 && d.numbers.length === 6 && new Set(d.numbers).size === 6 && d.numbers.every((n) => Number.isInteger(n) && n >= 1 && n <= 45));
+  if (!list.length) throw statsFail('형식-항목', `회차 번호(draw_no)와 당첨번호(numbers)를 읽지 못했습니다. (받은 항목 ${data.length}개)`);
+  return list.sort((a, b) => b.draw_no - a.draw_no);
+}
+
+async function fetchDraws() {
+  const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    let res, text;
+    try {
+      res = await fetch(DATA_URL, { cache: 'no-cache', signal: ctrl.signal });
+      if (res.ok) text = await res.text();
+    } catch (e) {
+      if (ctrl.signal.aborted) throw statsFail('접근-시간초과', '15초 안에 응답이 끝나지 않았습니다. 잠시 후 다시 눌러 주세요.');
+      if (navigator.onLine === false) throw statsFail('접근-오프라인', '휴대폰이 오프라인 상태로 확인됩니다.');
+      // 응답 내용을 읽지 않는 방식으로는 닿는지 확인
+      let reached = false;
+      try { await fetch(DATA_URL + '?probe=1', { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal }); reached = true; } catch (_) {}
+      throw reached
+        ? statsFail('접근-읽기차단', '자료 서버에는 닿지만, 이 화면에서는 내용을 읽을 수 없습니다. 파일을 여는 앱이나 브라우저의 보안 제한일 수 있습니다.')
+        : statsFail('접근-요청실패', `요청이 서버 응답을 받기 전에 실패했습니다. 파일을 여는 앱의 제한, 차단 기능, 네트워크 중 어느 것인지는 여기서 구분되지 않습니다. (${e.name})`);
+    }
+    if (!res.ok) throw statsFail(`응답-${res.status}`, `자료 서버가 오류를 돌려줬습니다. (상태 코드 ${res.status})`);
+    return parseDraws(text);
+  } finally { clearTimeout(timer); }
+}
+
+function showStatsError(e) {
+  draws = null;
+  statsError = `${e.message}\n진단: ${e.code || e.name} · 여는 방식 ${location.protocol}`;
+}
+
+async function loadStats() {
+  statsError = '';
+  $('statsBox').replaceChildren(el('div', '', '불러오는 중…'));
+  try { draws = await fetchDraws(); }
+  catch (e) { showStatsError(e); }
+  renderStats();
+}
+
+async function loadStatsFile(file) {
+  if (!file) return;
+  statsError = '';
+  try { draws = parseDraws(await file.text()); }
+  catch (e) { showStatsError(e); }
+  renderStats();
+}
+
+function getStats() {
+  if (!draws) return null;
+  const want = +$('statCount').value, recent = draws.slice(0, want);
+  if (recent.length < want || recent[0].draw_no - recent[want - 1].draw_no !== want - 1) return null; // 빠진 회차가 있으면 사용 안 함
+  const counts = Array(46).fill(0);
+  recent.forEach((d) => d.numbers.forEach((n) => counts[n]++));
+  const unseen = [];
+  for (let n = 1; n <= 45; n++) if (!counts[n]) unseen.push(n);
+  return { counts, unseen, latest: recent[0], first: recent[want - 1] };
+}
+
+function renderStats() {
+  const box = $('statsBox');
+  box.replaceChildren();
+  $('fileWrap').hidden = !statsError;
+  if (!draws) { if (statsError) box.append(el('div', 'text-amber-100 whitespace-pre-line break-words', statsError)); return; }
+  const st = getStats();
+  if (!st) return box.append(el('div', 'text-amber-100', '선택한 범위에 빠진 회차가 있어 통계를 만들 수 없습니다.'));
+  const date = String(st.latest.date || '').slice(0, 10);
+  box.append(el('div', 'font-bold', `${st.first.draw_no}~${st.latest.draw_no}회 (최신 ${date}) · 보너스 번호 제외`));
+  if (Date.now() - Date.parse(date) > 8 * 86400000) box.append(el('div', 'text-amber-100', '※ 최신 회차가 아닐 수 있습니다.'));
+  const grid = el('div', 'grid gap-1');
+  grid.style.gridTemplateColumns = 'repeat(5, 1fr)';
+  for (let n = 1; n <= 45; n++) {
+    const c = el('div', 'rounded-lg text-center py-1 ' + (st.counts[n] ? 'bg-white/90 text-blue-800' : 'bg-black/25 text-white'));
+    c.append(el('b', 'block', n), el('span', 'text-xs', `${st.counts[n]}회`));
+    grid.append(c);
+  }
+  box.append(grid, el('div', 'leading-relaxed', `미출현 ${st.unseen.length}개: ${st.unseen.join(', ') || '없음'}`));
+}
+
+/* ---------- 로또 ---------- */
 function parseLottoList(id, label) {
   const parts = $(id).value.split(/[\s,.]+/).filter(Boolean);
-  if (parts.some((p) => !/^\d+$/.test(p) || +p < 1 || +p > 45)) throw new Error(`${label}는 1~45 숫자만 입력하세요.`);
+  const bad = parts.filter((p) => !/^\d+$/.test(p) || +p < 1 || +p > 45);
+  if (bad.length) throw new Error(`${label}에 쓸 수 없는 값이 있습니다: ${bad.join(', ')}\n1~45 숫자만 입력해 주세요.`);
   return [...new Set(parts.map(Number))];
 }
 
+const seenDiff = new Int32Array(45);
+let stamp = 0;
+function acValue(c) {
+  stamp++;
+  let k = 0;
+  for (let i = 0; i < 5; i++) for (let j = i + 1; j < 6; j++) {
+    const d = c[j] - c[i];
+    if (seenDiff[d] !== stamp) { seenDiff[d] = stamp; k++; }
+  }
+  return k - 5;
+}
+
+function buildConditions() {
+  const list = [];
+  if ($('useFilter').checked) {
+    const odds = $$('.oe:checked').map((e) => +e.value[0]), highs = $$('.hl:checked').map((e) => +e.value[0]);
+    if (!odds.length || !highs.length) throw new Error('홀:짝과 고:저 비율을 각각 하나 이상 선택해 주세요.');
+    const lo = intOr('sumMin', 100), hi = intOr('sumMax', 180), ac = intOr('acMin', 6);
+    if (lo > hi) throw new Error(`총합 최소(${lo})가 최대(${hi})보다 큽니다. 총합 범위를 고쳐 주세요.`);
+    list.push(
+      { name: `총합 ${lo}~${hi}`, ok: (c) => { const v = c[0] + c[1] + c[2] + c[3] + c[4] + c[5]; return v >= lo && v <= hi; } },
+      { name: `홀:짝 비율 (${odds.map((o) => `${o}:${6 - o}`).join(', ')})`, ok: (c) => odds.includes((c[0] & 1) + (c[1] & 1) + (c[2] & 1) + (c[3] & 1) + (c[4] & 1) + (c[5] & 1)) },
+      { name: `고:저 비율 (${highs.map((o) => `${o}:${6 - o}`).join(', ')})`, ok: (c) => { let h = 0; for (let i = 0; i < 6; i++) if (c[i] > 22) h++; return highs.includes(h); } },
+      { name: `AC 값 ${ac} 이상`, ok: (c) => acValue(c) >= ac }
+    );
+    if ($('useTail').checked) list.push({ name: '같은 끝수 최대 2개', ok: (c) => { for (let i = 0; i < 4; i++) { let k = 1; for (let j = i + 1; j < 6; j++) if (c[j] % 10 === c[i] % 10) k++; if (k > 2) return false; } return true; } });
+    if ($('useRun').checked) list.push({ name: '3연속 제외', ok: (c) => { for (let i = 0; i < 4; i++) if (c[i + 2] - c[i] === 2) return false; return true; } });
+  }
+  const statMode = $('statMode').value;
+  if (statMode !== 'off') {
+    const st = getStats();
+    if (!st) throw new Error('통계를 적용하려면 당첨번호 자료가 필요합니다.\n"최신 자료 불러오기"를 누르거나 "적용 안 함"으로 바꿔 주세요.');
+    const out = new Set(st.unseen);
+    if (statMode === 'include' && !out.size) throw new Error(`최근 ${$('statCount').value}회에는 미출현 번호가 없습니다.\n회차 수를 줄이거나 적용 방식을 바꿔 주세요.`);
+    list.push(statMode === 'exclude'
+      ? { name: '통계: 미출현 번호 제외', ok: (c) => !c.some((n) => out.has(n)) }
+      : { name: '통계: 미출현 번호 1개 이상', ok: (c) => c.some((n) => out.has(n)) });
+  }
+  return list;
+}
+
+// 가능한 모든 조합을 확인. 통과 조합(최대 2만 개 무작위 보관)과 "이 조건 하나만 걸린" 조건을 반환
+function scanAll(fixed, pool, need, conds) {
+  const keep = [], blockers = new Set(), idx = [], c = [0, 0, 0, 0, 0, 0];
+  let passed = 0;
+  const visit = () => {
+    let f = 0;
+    for (let i = 0; i < fixed.length; i++) c[f++] = fixed[i];
+    for (let i = 0; i < need; i++) c[f++] = pool[idx[i]];
+    for (let i = 1; i < 6; i++) { const v = c[i]; let j = i - 1; while (j >= 0 && c[j] > v) { c[j + 1] = c[j]; j--; } c[j + 1] = v; }
+    let failed = -1;
+    for (let i = 0; i < conds.length; i++) if (!conds[i].ok(c)) { if (failed >= 0) return; failed = i; }
+    if (failed >= 0) { blockers.add(failed); return; }
+    passed++;
+    if (keep.length < 20000) keep.push(c.slice());
+    else { const r = Math.floor(Math.random() * passed); if (r < 20000) keep[r] = c.slice(); }
+  };
+  const walk = (depth, start) => {
+    if (depth === need) return visit();
+    for (let i = start; i <= pool.length - (need - depth); i++) { idx[depth] = i; walk(depth + 1, i + 1); }
+  };
+  walk(0, 0);
+  return { keep, passed, blockers: [...blockers].map((i) => conds[i].name) };
+}
+
+function pickGames(cands, total, maxOverlap, preferCompat) {
+  let best = [];
+  for (let attempt = 0; attempt < 40 && best.length < total; attempt++) {
+    let order = shuffle(cands);
+    // 처음 시도에서는 궁합수 포함 조합 우선
+    if (preferCompat && attempt < 20) order = [...order.filter(hasCompat), ...order.filter((c) => !hasCompat(c))];
+    const chosen = [], keys = new Set();
+    for (const c of order) {
+      if (keys.has(c.join()) || chosen.some((g) => g.filter((n) => c.includes(n)).length > maxOverlap)) continue;
+      chosen.push(c); keys.add(c.join());
+      if (chosen.length === total) break;
+    }
+    if (chosen.length > best.length) best = chosen;
+  }
+  return best;
+}
+const hasCompat = (c) => COMPAT.some(([a, b]) => c.includes(a) && c.includes(b));
+
 function drawLotto() {
   const fixed = parseLottoList('fixed', '고정수'), excluded = parseLottoList('excluded', '제외수');
-  if (fixed.length > 5) throw new Error('고정수는 최대 5개입니다.');
-  if (fixed.some((n) => excluded.includes(n))) throw new Error('고정수와 제외수에 같은 번호가 있습니다.');
+  if (fixed.length > 5) throw new Error(`고정수는 최대 5개입니다. ${fixed.length - 5}개를 지워 주세요.`);
+  const both = fixed.filter((n) => excluded.includes(n));
+  if (both.length) throw new Error(`고정수와 제외수에 같은 번호가 있습니다: ${both.join(', ')}\n둘 중 한 곳에서 지워 주세요.`);
   const pool = Array.from({ length: 45 }, (_, i) => i + 1).filter((n) => !fixed.includes(n) && !excluded.includes(n));
-  const need = 6 - fixed.length;
-  if (pool.length < need) throw new Error('제외수가 너무 많습니다.');
-
-  const useFilter = $('useFilter').checked;
-  const odds = $$('.oe:checked').map((e) => e.value), highs = $$('.hl:checked').map((e) => e.value);
-  if (useFilter && (!odds.length || !highs.length)) throw new Error('홀:짝과 고:저 비율을 하나 이상 선택하세요.');
-  const sumMin = intOr('sumMin', 100), sumMax = intOr('sumMax', 180), acMin = intOr('acMin', 6);
-
-  const pick = () => [...fixed, ...shuffle(pool).slice(0, need)].sort((a, b) => a - b);
-  const passes = (s) => s.sum >= sumMin && s.sum <= sumMax && s.ac >= acMin && odds.includes(s.odd) && highs.includes(s.high) && s.tail <= 2 && s.run < 3;
-
-  const used = new Set(), games = [];
-  const total = intOr('games', 5);
-  // 가능한 조합 수가 게임 수보다 적으면 중복 허용 (무한 반복 방지)
+  const need = 6 - fixed.length, total = intOr('games', 5);
+  if (pool.length < need) throw new Error(`제외수가 너무 많습니다. 뽑을 수 있는 번호가 ${pool.length}개인데 ${need}개가 필요합니다.\n제외수를 ${need - pool.length}개 이상 줄여 주세요.`);
   let combos = 1;
   for (let i = 0; i < need; i++) combos = combos * (pool.length - i) / (i + 1);
-  const unique = Math.round(combos) >= total;
-  while (games.length < total) {
-    let best = null, filtered = false;
-    if (useFilter) {
-      for (let i = 0; i < 2500; i++) {
-        const c = pick();
-        if (unique && used.has(c.join())) continue;
-        const s = analyze(c);
-        if (!passes(s)) continue;
-        best = c; filtered = true;
-        if (s.compat) break;
-      }
+  combos = Math.round(combos);
+  if (combos < total) throw new Error(`만들 수 있는 서로 다른 조합이 ${combos}개뿐입니다.\n게임 수를 줄이거나 고정수·제외수를 줄여 주세요.`);
+  const maxOverlap = $('useOverlap').checked && total > 1 ? +$('maxOverlap').value : 5;
+  if (maxOverlap < fixed.length && total > 1) throw new Error(`고정수 ${fixed.length}개는 모든 게임에 겹치는데, 겹침 제한이 ${maxOverlap}개입니다.\n고정수를 줄이거나 겹침 허용을 늘려 주세요.`);
+  const conds = buildConditions(), preferCompat = $('useFilter').checked && $('useCompat').checked;
+
+  let cands = [], full = null;
+  if (combos > 200000) {
+    const bag = [...pool];
+    for (let i = 0; i < 40000 && cands.length < 3000; i++) {
+      for (let k = 0; k < need; k++) { const j = randomInt(k, bag.length - 1); [bag[k], bag[j]] = [bag[j], bag[k]]; } // 필요한 개수만 섞기
+      const c = [...fixed, ...bag.slice(0, need)].sort((a, b) => a - b);
+      if (conds.every((k) => k.ok(c))) cands.push(c);
     }
-    if (!best) { do { best = pick(); } while (unique && used.has(best.join())); }
-    used.add(best.join());
-    games.push({ nums: best, failed: useFilter && !filtered });
   }
-  return {
-    type: 'lotto', games,
-    note: games.some((g) => g.failed) ? '* 표시 게임은 조건을 맞추지 못해 일반 랜덤입니다.' : '',
-    text: games.map((g, i) => `${'ABCDE'[i]}: ${g.nums.join(', ')}`).join('\n')
-  };
+  let chosen = cands.length >= 500 ? pickGames(cands, total, maxOverlap, preferCompat) : [];
+  if (chosen.length < total) {
+    full = scanAll(fixed, pool, need, conds);
+    if (!full.passed) {
+      const why = full.blockers.length
+        ? `다음 중 하나를 완화하면 가능해집니다:\n· ${full.blockers.join('\n· ')}`
+        : '여러 조건이 함께 막고 있습니다. 조건, 고정수, 제외수를 두 가지 이상 조정해 주세요.';
+      throw new Error(`조건을 모두 만족하는 조합이 없습니다.\n${why}`);
+    }
+    if (full.passed < total) throw new Error(`조건을 만족하는 조합이 ${full.passed}개뿐입니다.\n게임 수를 ${full.passed} 이하로 줄이거나 조건을 완화해 주세요.`);
+    chosen = pickGames(full.keep, total, maxOverlap, preferCompat);
+    if (chosen.length < total) throw new Error(`겹침 ${maxOverlap}개 이하로는 ${chosen.length}게임까지만 찾았습니다.\n겹침 허용을 늘리거나 게임 수를 줄여 주세요.`);
+  }
+  const games = chosen.map((nums) => ({ nums }));
+  return { type: 'lotto', games, text: games.map((g, i) => `${'ABCDE'[i]}: ${g.nums.join(', ')}`).join('\n') };
 }
 
 function drawOther() {
@@ -294,6 +499,13 @@ const ballColor = (n) => n <= 10 ? '#eab308' : n <= 20 ? '#2563eb' : n <= 30 ? '
 function render(pop) {
   const box = $('result'), r = results[tab];
   box.replaceChildren();
+  box.style.maxHeight = tab === 'lotto' ? 'none' : '';
+  if (r?.type === 'error') {
+    box.append(el('b', 'text-amber-200 text-base', '번호를 만들지 못했습니다'),
+               el('div', 'w-full whitespace-pre-line text-sm leading-relaxed bg-black/25 rounded-xl p-3', r.message),
+               el('div', 'text-xs', '설정한 조건은 그대로 두었습니다.'));
+    return;
+  }
   if (!r) {
     if (tab === 'lotto') {
       const d = el('div', 'flex gap-2');
@@ -316,15 +528,16 @@ function render(pop) {
   } else if (r.type === 'lotto') {
     r.games.forEach((g, i) => {
       const d = el('div', 'flex items-center gap-1.5');
-      d.append(el('b', 'w-5 text-sm', 'ABCDE'[i] + (g.failed ? '*' : '')));
+      d.append(el('b', 'w-5 text-sm', 'ABCDE'[i]));
       g.nums.forEach((n) => {
         const b = el('span', 'w-9 h-9 rounded-full text-sm font-extrabold flex items-center justify-center shadow', n);
         b.style.background = ballColor(n);
+        if (n <= 10) b.style.color = '#1f2937'; // 노란 공은 진한 글씨
         d.append(b);
       });
       box.append(d);
       const s = analyze(g.nums);
-      box.append(el('div', 'text-[10px] text-white -mt-1', `합 ${s.sum} · 홀짝 ${s.odd} · 고저 ${s.high} · AC ${s.ac}`));
+      box.append(el('div', 'text-sm font-semibold text-white mb-1', `합 ${s.sum} · 홀짝 ${s.odd} · 고저 ${s.high} · AC ${s.ac}`));
     });
   } else if (r.type === 'list') {
     r.lines.forEach((line) => box.append(el('div', 'w-full rounded-xl bg-white text-blue-800 font-bold text-center px-3 py-2 break-words', line)));
@@ -382,10 +595,21 @@ const tap = () => beep(600, 0.08, 0.2); // 버튼 누름 소리
 function go() {
   if (rolling) return;
   tap();
+  rolling = true;
+  if (tab !== 'lotto') return run();
+  $('result').replaceChildren(el('div', 'text-lg font-bold', '계산 중…'));
+  setTimeout(run, 30);
+}
+
+function run() {
   let r;
   try { r = { number: drawNumbers, lotto: drawLotto, draw: drawOther }[tab](); }
-  catch (e) { return toast(e.message); }
-  rolling = true;
+  catch (e) {
+    rolling = false;
+    if (tab === 'lotto') results.lotto = { type: 'error', message: e.message };
+    else toast(e.message);
+    return render();
+  }
   let ticks = 0;
   const timer = setInterval(() => {
     if (++ticks < 8) {
@@ -420,11 +644,13 @@ function reset() {
   if (rolling) return;
   $$('input, textarea, select').forEach((e) => {
     if (e.type === 'checkbox') e.checked = e.defaultChecked;
-    else if (e.tagName === 'SELECT') e.value = '5';
+    else if (e.tagName === 'SELECT') e.value = [...e.options].find((o) => o.defaultSelected)?.value ?? e.options[0].value;
     else e.value = e.defaultValue;
   });
   mode = 'winner'; results = {}; history = [];
   $('filterDetails').open = false;
+  $('statsDetails').open = false;
+  renderStats();
   syncUI(); render(); renderHistory();
 }
 
@@ -448,6 +674,11 @@ $$('.preset').forEach((b) => b.onclick = () => {
 });
 $('useFilter').onchange = syncUI;
 $('filterSummary').onclick = tap;
+$('statsSummary').onclick = () => { tap(); if (!draws && !$('statsDetails').open) loadStats(); };
+$('btnStats').onclick = () => { tap(); loadStats(); };
+$('statsFile').onchange = (e) => loadStatsFile(e.target.files[0]);
+$('statCount').onchange = renderStats;
+$('statMode').onchange = () => { if ($('statMode').value !== 'off' && !draws) loadStats(); };
 $('btnCopy').onclick = copy;
 $('btnReset').onclick = () => {
   if (rolling || !confirm('설정과 최근 기록을 모두 지울까요?')) return;
