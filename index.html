@@ -197,7 +197,7 @@ const $$ = (sel) => [...document.querySelectorAll(sel)];
 const COMPAT = [[1,34],[3,12],[6,38],[7,27],[10,31],[12,34],[13,17],[14,27],[18,33],[20,34],[21,27],[24,37],[33,40],[34,43],[39,45]];
 
 let tab = 'lotto', soundOn = true, rolling = false;
-let results = {}, history = [], toastTimer, audio;
+let results = {}, history = { number: [], lotto: [], draw: [] }, toastTimer, audio;
 
 /* ---------- 난수 ---------- */
 function randomInt(min, max) {
@@ -618,8 +618,8 @@ function render(pop) {
 function renderHistory() {
   const box = $('history');
   box.replaceChildren();
-  if (!history.length) return box.append(el('span', 'text-white', '아직 뽑은 기록이 없습니다.'));
-  history.forEach((h) => box.append(el('div', 'px-2.5 py-1.5 rounded-lg bg-white/20 whitespace-pre-line break-words', h)));
+  if (!history[tab].length) return box.append(el('span', 'text-white', '아직 뽑은 기록이 없습니다.'));
+  history[tab].forEach((h) => box.append(el('div', 'px-2.5 py-1.5 rounded-lg bg-white/20 whitespace-pre-line break-words', h)));
 }
 
 function syncUI() {
@@ -629,7 +629,7 @@ function syncUI() {
   $('settings').hidden = tab === 'draw'; // 주사위 화면은 설정 없음
   $('filterBox').hidden = !$('useFilter').checked;
   $('filterSummary').textContent = `고급 필터 ${$('useFilter').checked ? '켜짐' : '꺼짐'} (눌러서 설정)`;
-  $('btnGo').textContent = { number: '숫자 뽑기', lotto: '로또 번호 뽑기', draw: '추첨하기' }[tab];
+  $('btnGo').textContent = { number: '숫자 뽑기', lotto: '로또 번호 뽑기', draw: '주사위 굴리기' }[tab];
 }
 
 function toast(msg) {
@@ -676,8 +676,8 @@ function run() {
   const finish = () => {
     rolling = false;
     results[tab] = r;
-    history.unshift(r.text);
-    history = history.slice(0, 20);
+    history[tab].unshift(r.text);
+    history[tab] = history[tab].slice(0, 20);
     render(tab !== 'draw'); renderHistory(); beep(780, 0.12, 0.14);
   };
   if (tab === 'draw') {
@@ -717,7 +717,7 @@ function reset() {
     else if (e.tagName === 'SELECT') e.value = [...e.options].find((o) => o.defaultSelected)?.value ?? e.options[0].value;
     else e.value = e.defaultValue;
   });
-  results = {}; history = [];
+  results = {}; history = { number: [], lotto: [], draw: [] };
   lastFace = 6;
   $('filterDetails').open = false;
   $('statsDetails').open = false;
@@ -731,7 +731,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) naviga
 $('btnGo').onclick = go;
 $('card').onclick = go;
 $('card').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
-$$('.tab').forEach((b) => b.onclick = () => { if (rolling) return; tap(); tab = b.dataset.tab; syncUI(); render(); });
+$$('.tab').forEach((b) => b.onclick = () => { if (rolling) return; tap(); tab = b.dataset.tab; syncUI(); render(); renderHistory(); });
 $$('.preset').forEach((b) => b.onclick = () => {
   $('min').value = b.dataset.min; $('max').value = b.dataset.max;
   toast(`${b.textContent} 범위가 적용되었습니다.`);
@@ -766,7 +766,7 @@ $('btnReset').onclick = () => { if (!rolling) $('resetDialog').hidden = false; }
 $('btnResetNo').onclick = closeReset;
 $('resetDialog').onclick = (e) => { if (e.target === $('resetDialog')) closeReset(); };
 $('btnResetYes').onclick = () => { closeReset(); reset(); toast('초기화되었습니다.'); };
-$('btnClear').onclick = () => { history = []; renderHistory(); toast('기록을 지웠습니다.'); };
+$('btnClear').onclick = () => { history[tab] = []; renderHistory(); toast('이 메뉴의 기록을 지웠습니다.'); };
 $('btnSound').onclick = () => { if (soundOn) { tap(); soundOn = false; } else { soundOn = true; tap(); } $('btnSound').textContent = soundOn ? '🔊 소리' : '🔇 무음'; };
 window.addEventListener('pageshow', reset);
 reset();
