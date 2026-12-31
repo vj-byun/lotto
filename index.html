@@ -137,7 +137,7 @@
             <div id="statsBox" class="flex flex-col gap-2 text-sm"></div>
             <div id="fileWrap" class="flex flex-col gap-2 bg-black/15 rounded-xl p-3 text-sm" hidden>
               <b>자료 파일로 불러오기</b>
-              <span>① <a class="underline" href="https://smok95.github.io/lotto/results/all.json" target="_blank" rel="noopener">자료 열기</a> → 파일로 저장<br>② 아래에서 저장한 파일 선택</span>
+              <span>① <a class="underline" href="https://raw.githubusercontent.com/yeongjo/ttoreureu-lotto-data/main/draws.json" target="_blank" rel="noopener">자료 열기</a> → 파일로 저장<br>② 아래에서 저장한 파일 선택</span>
               <input id="statsFile" type="file" accept=".json,.txt,application/json,text/plain">
             </div>
           </div>
@@ -237,7 +237,15 @@ function analyze(nums) {
 }
 
 /* ---------- 최근 회차 통계 ---------- */
-const DATA_URL = 'https://smok95.github.io/lotto/results/all.json';
+// 비공식 공개 자료 여러 곳을 읽어 가장 최신 회차가 있는 것을 사용
+const DATA_URLS = [
+  'https://raw.githubusercontent.com/yeongjo/ttoreureu-lotto-data/main/draws.json',
+  'https://raw.githubusercontent.com/jinhom6225/lotto-results/main/docs/lotto_v1.json',
+  'https://smok95.github.io/lotto/results/all.json'
+];
+// 지금까지 추첨됐어야 하는 회차 (1회: 2002-12-07 토요일 20:35, 매주)
+const expectedRound = () => Math.floor((Date.now() - Date.parse('2002-12-07T20:35:00+09:00')) / (7 * 86400000)) + 1;
+let dataWarning = '';
 let draws = null, statsError = '';
 
 // 실패 원인을 단계별로 구분: 접근 → 응답 상태 → 자료 형식
@@ -247,26 +255,29 @@ function parseDraws(text) {
   let data;
   try { data = JSON.parse(text); }
   catch (_) { throw statsFail('형식-JSON', `받은 내용이 JSON 자료가 아닙니다. (앞부분: ${text.trim().slice(0, 40) || '비어 있음'})`); }
-  if (!Array.isArray(data)) throw statsFail('형식-목록', '전체 회차 목록이 아닙니다. all.json 자료인지 확인해 주세요.');
-  const list = data.map((d) => ({ draw_no: Number(d?.draw_no), date: d?.date, numbers: Array.isArray(d?.numbers) ? d.numbers.map(Number) : [] }))
+  if (Array.isArray(data?.draws)) data = data.draws;
+  if (!Array.isArray(data)) throw statsFail('형식-목록', '전체 회차 목록이 아닙니다. 전체 회차 자료인지 확인해 주세요.');
+  const list = data.map((d) => Array.isArray(d) ? { n: d[0], d: d[1], w: d[2] } : d)
+    .map((d) => { const nums = d?.numbers ?? d?.w; return { draw_no: Number(d?.draw_no ?? d?.n), date: String(d?.date ?? d?.d ?? '').slice(0, 10), numbers: Array.isArray(nums) ? nums.map(Number) : [] }; })
+    .filter((d) => d.draw_no <= expectedRound())
     .filter((d) => Number.isInteger(d.draw_no) && d.draw_no > 0 && d.numbers.length === 6 && new Set(d.numbers).size === 6 && d.numbers.every((n) => Number.isInteger(n) && n >= 1 && n <= 45));
   if (!list.length) throw statsFail('형식-항목', `회차 번호(draw_no)와 당첨번호(numbers)를 읽지 못했습니다. (받은 항목 ${data.length}개)`);
   return list.sort((a, b) => b.draw_no - a.draw_no);
 }
 
-async function fetchDraws() {
+async function fetchDraws(url) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
   try {
     let res, text;
     try {
-      res = await fetch(DATA_URL, { cache: 'no-cache', signal: ctrl.signal });
+      res = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store', signal: ctrl.signal });
       if (res.ok) text = await res.text();
     } catch (e) {
       if (ctrl.signal.aborted) throw statsFail('접근-시간초과', '15초 안에 응답이 끝나지 않았습니다. 잠시 후 다시 눌러 주세요.');
       if (navigator.onLine === false) throw statsFail('접근-오프라인', '휴대폰이 오프라인 상태로 확인됩니다.');
       // 응답 내용을 읽지 않는 방식으로는 닿는지 확인
       let reached = false;
-      try { await fetch(DATA_URL + '?probe=1', { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal }); reached = true; } catch (_) {}
+      try { await fetch(url + '?probe=1', { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal }); reached = true; } catch (_) {}
       throw reached
         ? statsFail('접근-읽기차단', '자료 서버에는 닿지만, 이 화면에서는 내용을 읽을 수 없습니다. 파일을 여는 앱이나 브라우저의 보안 제한일 수 있습니다.')
         : statsFail('접근-요청실패', `요청이 서버 응답을 받기 전에 실패했습니다. 파일을 여는 앱의 제한, 차단 기능, 네트워크 중 어느 것인지는 여기서 구분되지 않습니다. (${e.name})`);
@@ -284,15 +295,23 @@ function showStatsError(e) {
 async function loadStats() {
   statsError = '';
   $('statsBox').replaceChildren(el('div', '', '불러오는 중…'));
-  try { draws = await fetchDraws(); }
-  catch (e) { showStatsError(e); }
+  const all = await Promise.allSettled(DATA_URLS.map(fetchDraws));
+  const lists = all.filter((r) => r.status === 'fulfilled').map((r) => r.value);
+  dataWarning = '';
+  if (!lists.length) showStatsError(all[0].reason);
+  else {
+    draws = lists.reduce((best, l) => l[0].draw_no > best[0].draw_no ? l : best);
+    const byRound = new Map(draws.map((d) => [d.draw_no, [...d.numbers].sort((a, b) => a - b).join()]));
+    const differ = lists.some((l) => l.slice(0, 100).some((d) => byRound.has(d.draw_no) && byRound.get(d.draw_no) !== [...d.numbers].sort((a, b) => a - b).join()));
+    if (differ) dataWarning = '※ 자료 제공처끼리 번호가 다른 회차가 있습니다. 동행복권에서 확인해 주세요.';
+  }
   renderStats();
 }
 
 async function loadStatsFile(file) {
   if (!file) return;
   statsError = '';
-  try { draws = parseDraws(await file.text()); }
+  try { draws = parseDraws(await file.text()); dataWarning = ''; }
   catch (e) { showStatsError(e); }
   renderStats();
 }
@@ -308,6 +327,11 @@ function getStats() {
   return { counts, unseen, latest: recent[0], first: recent[want - 1] };
 }
 
+function staleText(latest) {
+  const due = expectedRound();
+  return latest.draw_no < due ? `※ 오래된 자료입니다. ${due}회까지 추첨됐지만 ${latest.draw_no}회까지만 반영됐습니다.` : '';
+}
+
 function renderStats() {
   const box = $('statsBox');
   box.replaceChildren();
@@ -315,9 +339,9 @@ function renderStats() {
   if (!draws) { if (statsError) box.append(el('div', 'text-amber-100 whitespace-pre-line break-words', statsError)); return; }
   const st = getStats();
   if (!st) return box.append(el('div', 'text-amber-100', '선택한 범위에 빠진 회차가 있어 통계를 만들 수 없습니다.'));
-  const date = String(st.latest.date || '').slice(0, 10);
+  const date = st.latest.date;
   box.append(el('div', 'font-bold', `${st.first.draw_no}~${st.latest.draw_no}회 (최신 ${date}) · 보너스 번호 제외`));
-  if (Date.now() - Date.parse(date) > 8 * 86400000) box.append(el('div', 'text-amber-100', '※ 최신 회차가 아닐 수 있습니다.'));
+  [staleText(st.latest), dataWarning].filter(Boolean).forEach((t) => box.append(el('div', 'text-amber-100', t)));
   const grid = el('div', 'grid gap-1');
   grid.style.gridTemplateColumns = 'repeat(5, 1fr)';
   for (let n = 1; n <= 45; n++) {
@@ -458,7 +482,12 @@ function drawLotto() {
     if (chosen.length < total) throw new Error(`겹침 ${maxOverlap}개 이하로는 ${chosen.length}게임까지만 찾았습니다.\n겹침 허용을 늘리거나 게임 수를 줄여 주세요.`);
   }
   const games = chosen.map((nums) => ({ nums }));
-  return { type: 'lotto', games, text: games.map((g, i) => `${'ABCDE'[i]}: ${g.nums.join(', ')}`).join('\n') };
+  let note = '';
+  if ($('statMode').value !== 'off') {
+    const st = getStats();
+    note = [`통계 기준 ${st.first.draw_no}~${st.latest.draw_no}회 (${st.latest.draw_no}회 ${st.latest.date}) · ${$('statMode').selectedOptions[0].text}`, staleText(st.latest), dataWarning].filter(Boolean).join('\n');
+  }
+  return { type: 'lotto', games, note, text: games.map((g, i) => `${'ABCDE'[i]}: ${g.nums.join(', ')}`).join('\n') };
 }
 
 function drawOther() {
@@ -546,7 +575,7 @@ function render(pop) {
     r.values.forEach((v) => d.append(el('span', 'w-14 h-14 rounded-2xl bg-white text-blue-700 font-extrabold flex items-center justify-center shadow-lg ' + (r.type === 'dice' ? 'text-5xl' : 'text-xl'), r.type === 'dice' ? '⚀⚁⚂⚃⚄⚅'[v - 1] : v)));
     box.append(d, el('b', 'text-lg', r.summary));
   }
-  if (r.note) box.append(el('div', 'text-xs text-amber-100 text-center', r.note));
+  if (r.note) box.append(el('div', 'text-xs text-amber-100 text-center whitespace-pre-line', r.note));
   if (pop) { box.classList.remove('animate-pop'); void box.offsetWidth; box.classList.add('animate-pop'); }
 }
 
