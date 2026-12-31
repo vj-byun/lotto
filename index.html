@@ -171,7 +171,7 @@ const $$ = (sel) => [...document.querySelectorAll(sel)];
 const COMPAT = [[1,34],[3,12],[6,38],[7,27],[10,31],[12,34],[13,17],[14,27],[18,33],[20,34],[21,27],[24,37],[33,40],[34,43],[39,45]];
 const DRAW_NUM = { winner: ['당첨 인원', 1], team: ['팀 수', 2], dice: ['주사위 개수 (최대 10)', 2], coin: ['동전 개수 (최대 10)', 1] };
 
-let tab = 'number', mode = 'winner', soundOn = true, rolling = false;
+let tab = 'lotto', mode = 'winner', soundOn = true, rolling = false;
 let results = {}, history = [], toastTimer, audio;
 
 /* ---------- 난수 ---------- */
@@ -368,15 +368,15 @@ function buildConditions() {
   const list = [];
   if ($('useFilter').checked) {
     const odds = $$('.oe:checked').map((e) => +e.value[0]), highs = $$('.hl:checked').map((e) => +e.value[0]);
-    if (!odds.length || !highs.length) throw new Error('홀:짝과 고:저 비율을 각각 하나 이상 선택해 주세요.');
     const lo = intOr('sumMin', 110), hi = intOr('sumMax', 175), ac = intOr('acMin', 6);
     if (lo > hi) throw new Error(`총합 최소(${lo})가 최대(${hi})보다 큽니다. 총합 범위를 고쳐 주세요.`);
     list.push(
       { name: `총합 ${lo}~${hi}`, ok: (c) => { const v = c[0] + c[1] + c[2] + c[3] + c[4] + c[5]; return v >= lo && v <= hi; } },
-      { name: `홀:짝 비율 (${odds.map((o) => `${o}:${6 - o}`).join(', ')})`, ok: (c) => odds.includes((c[0] & 1) + (c[1] & 1) + (c[2] & 1) + (c[3] & 1) + (c[4] & 1) + (c[5] & 1)) },
-      { name: `고:저 비율 (${highs.map((o) => `${o}:${6 - o}`).join(', ')})`, ok: (c) => { let h = 0; for (let i = 0; i < 6; i++) if (c[i] > 22) h++; return highs.includes(h); } },
       { name: `AC 값 ${ac} 이상`, ok: (c) => acValue(c) >= ac }
     );
+    // 체크가 없는 항목은 비율을 제한하지 않음
+    if (odds.length) list.push({ name: `홀:짝 비율 (${odds.map((o) => `${o}:${6 - o}`).join(', ')})`, ok: (c) => odds.includes((c[0] & 1) + (c[1] & 1) + (c[2] & 1) + (c[3] & 1) + (c[4] & 1) + (c[5] & 1)) });
+    if (highs.length) list.push({ name: `고:저 비율 (${highs.map((o) => `${o}:${6 - o}`).join(', ')})`, ok: (c) => { let h = 0; for (let i = 0; i < 6; i++) if (c[i] > 22) h++; return highs.includes(h); } });
     if ($('useTail').checked) list.push({ name: '같은 끝수 최대 2개', ok: (c) => { for (let i = 0; i < 4; i++) { let k = 1; for (let j = i + 1; j < 6; j++) if (c[j] % 10 === c[i] % 10) k++; if (k > 2) return false; } return true; } });
     if ($('useRun').checked) list.push({ name: '3연속 제외', ok: (c) => { for (let i = 0; i < 4; i++) if (c[i + 2] - c[i] === 2) return false; return true; } });
   }
@@ -692,6 +692,13 @@ $$('.preset').forEach((b) => b.onclick = () => {
   toast(`${b.textContent} 범위가 적용되었습니다.`);
 });
 $('useFilter').onchange = syncUI;
+// 홀:짝, 고:저는 각각 하나만 체크 가능 (바꾸려면 먼저 해제)
+['.oe', '.hl'].forEach((group) => $$(group).forEach((box) => box.addEventListener('change', () => {
+  if (box.checked && $$(`${group}:checked`).length > 1) {
+    box.checked = false;
+    toast('먼저 체크된 항목을 해제해 주세요.');
+  }
+})));
 $('filterSummary').onclick = tap;
 $('statsSummary').onclick = () => { tap(); if (!draws && !$('statsDetails').open) loadStats(); };
 $('btnStats').onclick = () => { tap(); loadStats(); };
