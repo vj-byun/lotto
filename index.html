@@ -41,6 +41,17 @@
     .picker-row { display: flex; align-items: center; justify-content: space-between; padding: .85rem 2.75rem; font-size: 1.125rem; cursor: pointer; }
     .picker-row input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #1d4ed8; }
     .picker-done { display: block; width: 100%; padding: .9rem; border: 0; border-top: 1px solid #e2e8f0; background: transparent; color: #1d4ed8; font-weight: 700; }
+    /* 입체 주사위 */
+    .die-stage { width: 100%; height: 105px; display: flex; align-items: center; justify-content: center; perspective: 700px; }
+    .die-shadow { filter: drop-shadow(0 16px 10px rgba(15,23,42,.28)); }
+    .die { position: relative; width: 58px; height: 58px; transform-style: preserve-3d; }
+    .die-face { position: absolute; inset: 0; display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); padding: 7px; border-radius: 10px; background: linear-gradient(145deg, #ff2a1f, #b80000); box-shadow: inset 0 0 10px rgba(90,0,0,.55); }
+    .die-core { position: absolute; inset: 2px; background: #a30000; border-radius: 5px; }
+    .pip { place-self: center; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff 55%, #d9d9d9); }
+    .ask { margin: 0; padding: 1.25rem 1rem 1.5rem; text-align: center; font-weight: 600; }
+    .ask-buttons { display: flex; border-top: 1px solid #e2e8f0; }
+    .ask-buttons button { flex: 1; padding: .9rem; border: 0; background: transparent; font-weight: 700; color: #64748b; }
+    .ask-buttons button + button { border-left: 1px solid #e2e8f0; color: #dc2626; }
   </style>
 </head>
 <body class="flex flex-col items-center p-4 sm:p-6 select-none">
@@ -59,7 +70,7 @@
     <nav class="flex gap-1 p-1 rounded-2xl bg-black/15" role="tablist">
       <button type="button" class="tab" role="tab" data-tab="number">숫자</button>
       <button type="button" class="tab" role="tab" data-tab="lotto">로또</button>
-      <button type="button" class="tab" role="tab" data-tab="draw">추첨</button>
+      <button type="button" class="tab" role="tab" data-tab="draw">주사위</button>
     </nav>
 
     <div id="card" role="button" tabindex="0" aria-label="화면을 눌러 뽑기" class="relative w-full min-h-[140px] rounded-[2rem] bg-gradient-to-b from-sky-300/30 via-sky-500/20 to-blue-900/35 border border-white/30 shadow-2xl flex items-center justify-center overflow-hidden cursor-pointer py-4 px-4">
@@ -68,7 +79,7 @@
 
     <button id="btnGo" type="button" class="w-full py-4 rounded-2xl bg-white text-blue-700 active:scale-[0.98] font-extrabold text-lg shadow-xl transition">숫자 뽑기</button>
 
-    <section class="w-full bg-white/15 border border-white/25 rounded-3xl p-4 shadow-lg">
+    <section id="settings" class="w-full bg-white/15 border border-white/25 rounded-3xl p-4 shadow-lg">
       <!-- 숫자 -->
       <div data-panel="number" class="flex flex-col gap-3">
         <div class="grid grid-cols-3 gap-2.5">
@@ -143,19 +154,6 @@
         </details>
         <p class="text-xs text-white">궁합수와 출현 통계는 과거 기록을 활용한 참고 자료이며, 당첨 확률을 높이지 않습니다.</p>
       </div>
-
-      <!-- 추첨 -->
-      <div data-panel="draw" class="flex flex-col gap-3" hidden>
-        <div class="flex gap-1.5 overflow-x-auto custom-scroll">
-          <button type="button" class="chip mode" data-mode="winner">당첨자</button>
-          <button type="button" class="chip mode" data-mode="order">순서 정하기</button>
-          <button type="button" class="chip mode" data-mode="team">팀 나누기</button>
-          <button type="button" class="chip mode" data-mode="dice">주사위</button>
-          <button type="button" class="chip mode" data-mode="coin">동전</button>
-        </div>
-        <label id="namesWrap" class="label">이름 (줄바꿈 또는 쉼표로 구분)<textarea id="names" rows="4" class="field select-text" style="text-align:left" placeholder="민수, 지영, 현우, 서연"></textarea></label>
-        <label id="numWrap" class="label"><span id="numLabel"></span><input id="drawNum" type="number" min="1" value="1" class="field"></label>
-      </div>
     </section>
 
     <section class="w-full bg-white/10 border border-white/20 rounded-2xl p-3.5">
@@ -180,6 +178,16 @@
     </div>
   </div>
 
+  <div id="resetDialog" class="picker" hidden>
+    <div class="picker-box" role="alertdialog" aria-modal="true" aria-labelledby="resetText">
+      <p id="resetText" class="ask">설정과 최근 기록을 모두 지울까요?</p>
+      <div class="ask-buttons">
+        <button id="btnResetNo" type="button">취소</button>
+        <button id="btnResetYes" type="button">초기화</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" role="status" class="pointer-events-none fixed bottom-6 left-1/2 -translate-x-1/2 z-50 w-max max-w-[90vw] px-4 py-2 rounded-xl bg-slate-900/90 text-xs font-semibold opacity-0 transition-opacity"></div>
 
 <script>
@@ -187,9 +195,8 @@ const $ = (id) => document.getElementById(id);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
 
 const COMPAT = [[1,34],[3,12],[6,38],[7,27],[10,31],[12,34],[13,17],[14,27],[18,33],[20,34],[21,27],[24,37],[33,40],[34,43],[39,45]];
-const DRAW_NUM = { winner: ['당첨 인원', 1], team: ['팀 수', 2], dice: ['주사위 개수 (최대 10)', 2], coin: ['동전 개수 (최대 10)', 1] };
 
-let tab = 'lotto', mode = 'winner', soundOn = true, rolling = false;
+let tab = 'lotto', soundOn = true, rolling = false;
 let results = {}, history = [], toastTimer, audio;
 
 /* ---------- 난수 ---------- */
@@ -498,30 +505,53 @@ function drawLotto() {
   return { type: 'lotto', games, note, text: games.map((g, i) => `${'ABCDE'[i]}: ${g.nums.join(', ')}`).join('\n') };
 }
 
-function drawOther() {
-  let n = Math.max(1, intOr('drawNum', 1));
-  if (mode === 'dice' || mode === 'coin') {
-    n = Math.min(n, 10); $('drawNum').value = n;
-    const values = Array.from({ length: n }, () => mode === 'dice' ? randomInt(1, 6) : ['앞', '뒤'][randomInt(0, 1)]);
-    const summary = mode === 'dice'
-      ? `합계 ${values.reduce((a, b) => a + b, 0)}`
-      : `앞 ${values.filter((v) => v === '앞').length} · 뒤 ${values.filter((v) => v === '뒤').length}`;
-    return { type: mode, values, summary, text: `${values.join(', ')} (${summary})` };
+function drawDice() {
+  const value = randomInt(1, 6);
+  return { type: 'dice', values: [value], text: `주사위 ${value}` };
+}
+
+/* ---------- 입체 주사위 ---------- */
+const PIPS = { 1: [5], 2: [3, 7], 3: [3, 5, 7], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] };
+const PLACE = { 1: 'rotateY(0deg)', 2: 'rotateX(90deg)', 3: 'rotateY(90deg)', 4: 'rotateY(-90deg)', 5: 'rotateX(-90deg)', 6: 'rotateY(180deg)' };
+const TURN = { 1: [90, 0], 2: [0, 0], 3: [90, -90], 4: [90, 90], 5: [180, 0], 6: [90, 180] }; // 해당 눈을 윗면으로
+const dieTransform = (x, y) => `rotateX(-50deg) rotateY(-24deg) rotateX(${x}deg) rotateY(${y}deg)`;
+let lastFace = 6;
+
+function makeDie(value) {
+  const stage = el('div', 'die-stage'), shadow = el('div', 'die-shadow'), die = el('div', 'die');
+  die.setAttribute('role', 'img');
+  die.setAttribute('aria-label', `주사위 ${value}`);
+  die.dataset.value = value;
+  die.style.transform = dieTransform(...TURN[value]);
+  for (let n = 1; n <= 6; n++) {
+    const face = el('div', 'die-face');
+    face.dataset.face = n;
+    face.style.transform = `${PLACE[n]} translateZ(29px)`;
+    PIPS[n].forEach((pos) => {
+      const pip = el('span', 'pip');
+      pip.style.gridArea = `${Math.ceil(pos / 3)} / ${(pos - 1) % 3 + 1}`;
+      face.append(pip);
+    });
+    die.append(face);
   }
-  const names = $('names').value.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-  if (names.length < 2) throw new Error('이름을 2개 이상 입력하세요.');
-  const mixed = shuffle(names);
-  let lines;
-  if (mode === 'winner') {
-    if (n > names.length) throw new Error('당첨 인원이 전체 인원보다 많습니다.');
-    lines = mixed.slice(0, n).map((v) => `🎉 ${v}`);
-  } else if (mode === 'order') {
-    lines = mixed.map((v, i) => `${i + 1}. ${v}`);
-  } else {
-    if (n < 2 || n > names.length) throw new Error(`팀 수는 2~${names.length} 사이로 입력하세요.`);
-    lines = Array.from({ length: n }, (_, t) => `${t + 1}팀: ${mixed.filter((_, i) => i % n === t).join(', ')}`);
-  }
-  return { type: 'list', lines, text: lines.join('\n') };
+  shadow.append(die);
+  stage.append(shadow);
+  return { stage, shadow, die };
+}
+
+function rollDie(value, done) {
+  const { stage, shadow, die } = makeDie(value);
+  $('result').replaceChildren(stage);
+  const [fx, fy] = TURN[lastFace], [tx, ty] = TURN[value];
+  lastFace = value;
+  const timing = { duration: 1100, easing: 'cubic-bezier(.2,.7,.3,1)' };
+  die.animate([{ transform: dieTransform(fx, fy) }, { transform: dieTransform(tx + 720, ty + 1080) }], timing);
+  shadow.animate([
+    { transform: 'translate(-70px, -20px)' }, { transform: 'translate(30px, 12px)', offset: 0.4 },
+    { transform: 'translate(8px, -16px)', offset: 0.65 }, { transform: 'translate(0, 0)' }
+  ], { duration: 1100 });
+  [0, 180, 360, 560, 780].forEach((t, i) => setTimeout(() => beep(300 + i * 40, 0.04, 0.08), t));
+  setTimeout(done, 1120);
 }
 
 /* ---------- 화면 ---------- */
@@ -537,6 +567,7 @@ function render(pop) {
   const box = $('result'), r = results[tab];
   box.replaceChildren();
   box.style.maxHeight = tab === 'lotto' ? 'none' : '';
+  box.style.overflow = tab === 'draw' ? 'visible' : ''; // 주사위는 스크롤 없이 표시
   if (r?.type === 'error') {
     box.append(el('b', 'text-amber-200 text-base', '번호를 만들지 못했습니다'),
                el('div', 'w-full whitespace-pre-line text-sm leading-relaxed bg-black/25 rounded-xl p-3', r.message),
@@ -548,7 +579,8 @@ function render(pop) {
       const d = el('div', 'flex gap-2');
       for (let i = 0; i < 6; i++) d.append(el('span', 'w-10 h-10 rounded-full bg-white/80 text-blue-700 text-lg font-extrabold flex items-center justify-center shadow', '?'));
       box.append(d);
-    } else box.append(el('div', 'text-6xl font-extrabold', tab === 'number' ? '?' : '🎲'));
+    } else if (tab === 'draw') box.append(makeDie(lastFace).stage);
+    else box.append(el('div', 'text-6xl font-extrabold', '?'));
     box.append(el('span', 'mt-1 px-3 py-1 rounded-full bg-black/20 text-xs', '화면을 터치하거나 아래 버튼을 누르세요'));
     return;
   }
@@ -576,12 +608,8 @@ function render(pop) {
       const s = analyze(g.nums);
       box.append(el('div', 'text-sm font-semibold text-white mb-1', `합 ${s.sum} · 홀짝 ${s.odd} · 고저 ${s.high} · AC ${s.ac}`));
     });
-  } else if (r.type === 'list') {
-    r.lines.forEach((line) => box.append(el('div', 'w-full rounded-xl bg-white text-blue-800 font-bold text-center px-3 py-2 break-words', line)));
   } else {
-    const d = row();
-    r.values.forEach((v) => d.append(el('span', 'w-14 h-14 rounded-2xl bg-white text-blue-700 font-extrabold flex items-center justify-center shadow-lg ' + (r.type === 'dice' ? 'text-5xl' : 'text-xl'), r.type === 'dice' ? '⚀⚁⚂⚃⚄⚅'[v - 1] : v)));
-    box.append(d, el('b', 'text-lg', r.summary));
+    box.append(makeDie(r.values[0]).stage, el('div', 'text-4xl font-extrabold drop-shadow-lg', r.values[0]));
   }
   if (r.note) box.append(el('div', 'text-xs text-amber-100 text-center whitespace-pre-line', r.note));
   if (pop) { box.classList.remove('animate-pop'); void box.offsetWidth; box.classList.add('animate-pop'); }
@@ -598,10 +626,7 @@ function syncUI() {
   $('gamesText').textContent = `${$('games').value}게임`;
   $$('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
   $$('[data-panel]').forEach((p) => p.hidden = p.dataset.panel !== tab);
-  $$('.mode').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === mode));
-  $('namesWrap').hidden = mode === 'dice' || mode === 'coin';
-  $('numWrap').hidden = !DRAW_NUM[mode];
-  $('numLabel').textContent = DRAW_NUM[mode]?.[0] ?? '';
+  $('settings').hidden = tab === 'draw'; // 주사위 화면은 설정 없음
   $('filterBox').hidden = !$('useFilter').checked;
   $('filterSummary').textContent = `고급 필터 ${$('useFilter').checked ? '켜짐' : '꺼짐'} (눌러서 설정)`;
   $('btnGo').textContent = { number: '숫자 뽑기', lotto: '로또 번호 뽑기', draw: '추첨하기' }[tab];
@@ -641,12 +666,23 @@ function go() {
 
 function run() {
   let r;
-  try { r = { number: drawNumbers, lotto: drawLotto, draw: drawOther }[tab](); }
+  try { r = { number: drawNumbers, lotto: drawLotto, draw: drawDice }[tab](); }
   catch (e) {
     rolling = false;
     if (tab === 'lotto') results.lotto = { type: 'error', message: e.message };
     else toast(e.message);
     return render();
+  }
+  const finish = () => {
+    rolling = false;
+    results[tab] = r;
+    history.unshift(r.text);
+    history = history.slice(0, 20);
+    render(tab !== 'draw'); renderHistory(); beep(780, 0.12, 0.14);
+  };
+  if (tab === 'draw') {
+    $('result').style.overflow = 'visible';
+    return rollDie(r.values[0], finish);
   }
   let ticks = 0;
   const timer = setInterval(() => {
@@ -656,11 +692,7 @@ function run() {
       return;
     }
     clearInterval(timer);
-    rolling = false;
-    results[tab] = r;
-    history.unshift(r.text);
-    history = history.slice(0, 20);
-    render(true); renderHistory(); beep(780, 0.12, 0.14);
+    finish();
   }, 65);
 }
 
@@ -685,7 +717,8 @@ function reset() {
     else if (e.tagName === 'SELECT') e.value = [...e.options].find((o) => o.defaultSelected)?.value ?? e.options[0].value;
     else e.value = e.defaultValue;
   });
-  mode = 'winner'; results = {}; history = [];
+  results = {}; history = [];
+  lastFace = 6;
   $('filterDetails').open = false;
   $('statsDetails').open = false;
   renderStats();
@@ -699,13 +732,6 @@ $('btnGo').onclick = go;
 $('card').onclick = go;
 $('card').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } };
 $$('.tab').forEach((b) => b.onclick = () => { if (rolling) return; tap(); tab = b.dataset.tab; syncUI(); render(); });
-$$('.mode').forEach((b) => b.onclick = () => {
-  if (rolling) return;
-  mode = b.dataset.mode;
-  if (DRAW_NUM[mode]) $('drawNum').value = DRAW_NUM[mode][1];
-  delete results.draw;
-  syncUI(); render();
-});
 $$('.preset').forEach((b) => b.onclick = () => {
   $('min').value = b.dataset.min; $('max').value = b.dataset.max;
   toast(`${b.textContent} 범위가 적용되었습니다.`);
@@ -735,10 +761,11 @@ $('statsFile').onchange = (e) => loadStatsFile(e.target.files[0]);
 $('statCount').onchange = renderStats;
 $('statMode').onchange = () => { if ($('statMode').value !== 'off' && !draws) loadStats(); };
 $('btnCopy').onclick = copy;
-$('btnReset').onclick = () => {
-  if (rolling || !confirm('설정과 최근 기록을 모두 지울까요?')) return;
-  reset(); toast('초기화되었습니다.');
-};
+const closeReset = () => { $('resetDialog').hidden = true; };
+$('btnReset').onclick = () => { if (!rolling) $('resetDialog').hidden = false; };
+$('btnResetNo').onclick = closeReset;
+$('resetDialog').onclick = (e) => { if (e.target === $('resetDialog')) closeReset(); };
+$('btnResetYes').onclick = () => { closeReset(); reset(); toast('초기화되었습니다.'); };
 $('btnClear').onclick = () => { history = []; renderHistory(); toast('기록을 지웠습니다.'); };
 $('btnSound').onclick = () => { if (soundOn) { tap(); soundOn = false; } else { soundOn = true; tap(); } $('btnSound').textContent = soundOn ? '🔊 소리' : '🔇 무음'; };
 window.addEventListener('pageshow', reset);
