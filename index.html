@@ -118,14 +118,6 @@
           </div>
         </details>
 
-        <div class="flex flex-col items-start gap-2 border-t border-white/20 pt-3">
-          <label class="check text-sm" style="white-space:nowrap"><input id="useOverlap" type="checkbox"> 게임끼리 겹치는 번호 제한</label>
-          <select id="maxOverlap" class="field" style="width:7.5rem" aria-label="최대 겹침 개수">
-            <option value="0">0개까지</option><option value="1">1개까지</option><option value="2" selected>2개까지</option><option value="3">3개까지</option><option value="4">4개까지</option>
-          </select>
-        </div>
-        <p class="text-xs text-white">똑같은 조합은 이 설정과 상관없이 나오지 않습니다.</p>
-
         <details id="statsDetails" class="border-t border-white/20 pt-2">
           <summary id="statsSummary" class="cursor-pointer py-1 text-sm font-bold text-amber-200">최근 회차 통계 (눌러서 보기)</summary>
           <div class="flex flex-col gap-2 pt-2">
@@ -455,8 +447,7 @@ function drawLotto() {
   for (let i = 0; i < need; i++) combos = combos * (pool.length - i) / (i + 1);
   combos = Math.round(combos);
   if (combos < total) throw new Error(`만들 수 있는 서로 다른 조합이 ${combos}개뿐입니다.\n게임 수를 줄이거나 고정수·제외수를 줄여 주세요.`);
-  const maxOverlap = $('useOverlap').checked && total > 1 ? +$('maxOverlap').value : 5;
-  if (maxOverlap < fixed.length && total > 1) throw new Error(`고정수 ${fixed.length}개는 모든 게임에 겹치는데, 겹침 제한이 ${maxOverlap}개입니다.\n고정수를 줄이거나 겹침 허용을 늘려 주세요.`);
+  const maxOverlap = 5; // 6개가 모두 같은 조합만 제외
   const conds = buildConditions(), preferCompat = $('useFilter').checked && $('useCompat').checked;
 
   let cands = [], full = null;
@@ -479,7 +470,6 @@ function drawLotto() {
     }
     if (full.passed < total) throw new Error(`조건을 만족하는 조합이 ${full.passed}개뿐입니다.\n게임 수를 ${full.passed} 이하로 줄이거나 조건을 완화해 주세요.`);
     chosen = pickGames(full.keep, total, maxOverlap, preferCompat);
-    if (chosen.length < total) throw new Error(`겹침 ${maxOverlap}개 이하로는 ${chosen.length}게임까지만 찾았습니다.\n겹침 허용을 늘리거나 게임 수를 줄여 주세요.`);
   }
   const games = chosen.map((nums) => ({ nums }));
   let note = '';
