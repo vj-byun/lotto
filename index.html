@@ -52,6 +52,18 @@
     .ask-buttons { display: flex; border-top: 1px solid #e2e8f0; }
     .ask-buttons button { flex: 1; padding: .9rem; border: 0; background: transparent; font-weight: 700; color: #64748b; }
     .ask-buttons button + button { border-left: 1px solid #e2e8f0; color: #dc2626; }
+    /* 주사위 화면: 네 영역의 위치와 크기를 고정 (기록은 창 안에서 스크롤) */
+    body.dice { height: 100vh; height: 100dvh; min-height: 0; display: flex; flex-direction: column; }
+    body.dice header { flex-shrink: 0; }
+    body.dice main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+    body.dice main > nav, body.dice #card, body.dice #btnGo, body.dice #btnReset { flex-shrink: 0; }
+    body.dice #card { height: 190px; }
+    body.dice #btnGo:active { transform: none; opacity: .85; }
+    body.dice #historyPanel { flex: 1 1 0; min-height: 120px; display: flex; flex-direction: column; }
+    body.dice #history { flex: 1 1 0; min-height: 0; max-height: none; }
+    body.dice #history > * { flex-shrink: 0; }
+    body.dice #btnReset { margin-bottom: calc(.5rem + env(safe-area-inset-bottom, 0px)); }
+    .die-slot { height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
   </style>
 </head>
 <body class="flex flex-col items-center p-4 sm:p-6 select-none">
@@ -156,7 +168,7 @@
       </div>
     </section>
 
-    <section class="w-full bg-white/10 border border-white/20 rounded-2xl p-3.5">
+    <section id="historyPanel" class="w-full bg-white/10 border border-white/20 rounded-2xl p-3.5">
       <div class="flex justify-between mb-2 text-xs">
         <b class="text-sky-100">최근 기록</b>
         <button id="btnClear" type="button" class="underline text-white">기록 지우기</button>
@@ -541,7 +553,7 @@ function makeDie(value) {
 
 function rollDie(value, done) {
   const { stage, shadow, die } = makeDie(value);
-  $('result').replaceChildren(stage);
+  $('result').replaceChildren(stage, dieSlot());
   const [fx, fy] = TURN[lastFace], [tx, ty] = TURN[value];
   lastFace = value;
   const timing = { duration: 1100, easing: 'cubic-bezier(.2,.7,.3,1)' };
@@ -553,6 +565,8 @@ function rollDie(value, done) {
   [0, 180, 360, 560, 780].forEach((t, i) => setTimeout(() => beep(300 + i * 40, 0.04, 0.08), t));
   setTimeout(done, 1120);
 }
+
+const dieSlot = (child) => { const slot = el('div', 'die-slot'); if (child) slot.append(child); return slot; };
 
 /* ---------- 화면 ---------- */
 function el(tag, className, text) {
@@ -579,7 +593,10 @@ function render(pop) {
       const d = el('div', 'flex gap-2');
       for (let i = 0; i < 6; i++) d.append(el('span', 'w-10 h-10 rounded-full bg-white/80 text-blue-700 text-lg font-extrabold flex items-center justify-center shadow', '?'));
       box.append(d);
-    } else if (tab === 'draw') box.append(makeDie(lastFace).stage);
+    } else if (tab === 'draw') {
+      box.append(makeDie(lastFace).stage, dieSlot(el('span', 'px-3 py-1 rounded-full bg-black/20 text-xs', '화면을 터치하거나 아래 버튼을 누르세요')));
+      return;
+    }
     else box.append(el('div', 'text-6xl font-extrabold', '?'));
     box.append(el('span', 'mt-1 px-3 py-1 rounded-full bg-black/20 text-xs', '화면을 터치하거나 아래 버튼을 누르세요'));
     return;
@@ -609,7 +626,7 @@ function render(pop) {
       box.append(el('div', 'text-sm font-semibold text-white mb-1', `합 ${s.sum} · 홀짝 ${s.odd} · 고저 ${s.high} · AC ${s.ac}`));
     });
   } else {
-    box.append(makeDie(r.values[0]).stage, el('div', 'text-4xl font-extrabold drop-shadow-lg', r.values[0]));
+    box.append(makeDie(r.values[0]).stage, dieSlot(el('div', 'text-4xl font-extrabold drop-shadow-lg', r.values[0])));
   }
   if (r.note) box.append(el('div', 'text-xs text-amber-100 text-center whitespace-pre-line', r.note));
   if (pop) { box.classList.remove('animate-pop'); void box.offsetWidth; box.classList.add('animate-pop'); }
@@ -623,6 +640,7 @@ function renderHistory() {
 }
 
 function syncUI() {
+  document.body.classList.toggle('dice', tab === 'draw');
   $('gamesText').textContent = `${$('games').value}게임`;
   $$('.tab').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
   $$('[data-panel]').forEach((p) => p.hidden = p.dataset.panel !== tab);
