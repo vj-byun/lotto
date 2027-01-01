@@ -840,7 +840,12 @@ $('filterSummary').onclick = tap;
 $('statsSummary').onclick = () => { tap(); if (!draws && !$('statsDetails').open) loadStats(); };
 $('btnStats').onclick = () => { tap(); loadStats(); };
 $('statsFile').onchange = (e) => loadStatsFile(e.target.files[0]);
-$('statCount').onchange = renderStats;
+// 회차 수별 자동 기준 [뜨거운 수(회 이상), 차가운 수(회 이하)] - 직접 수정 가능
+const AUTO_LIMITS = { 5: [2, 0], 10: [3, 0], 20: [5, 1], 30: [6, 2], 50: [8, 4], 100: [15, 10] };
+$('statCount').onchange = () => {
+  [$('hotMin').value, $('coldMax').value] = AUTO_LIMITS[$('statCount').value];
+  renderStats();
+};
 $('hotMin').oninput = renderStats;
 $('coldMax').oninput = renderStats;
 $('statMode').onchange = () => { if ($('statMode').value !== 'off' && !draws) loadStats(); };
