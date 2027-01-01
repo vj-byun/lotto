@@ -382,17 +382,15 @@ function getStats() {
   return { counts, unseen, recent, latest: recent[0], first: recent[recent.length - 1] };
 }
 
-// 선택한 회차의 홀짝 · 고저 · 총합 분포
+// 선택한 회차의 홀짝 · 고저 분포
 function distribution(list) {
-  const odd = {}, high = {}, sum = {};
+  const odd = {}, high = {};
   list.forEach((d) => {
     const o = d.numbers.filter((n) => n % 2).length, h = d.numbers.filter((n) => n > 22).length;
-    const t = d.numbers.reduce((a, n) => a + n, 0);
     odd[`${o}:${6 - o}`] = (odd[`${o}:${6 - o}`] || 0) + 1;
     high[`${h}:${6 - h}`] = (high[`${h}:${6 - h}`] || 0) + 1;
-    sum[t] = (sum[t] || 0) + 1;
   });
-  return { odd, high, sum };
+  return { odd, high };
 }
 
 function distBlock(title, data) {
@@ -451,27 +449,18 @@ function renderStats() {
       });
   }
 
-  const grid = el('div', 'grid gap-1');
-  grid.style.gridTemplateColumns = 'repeat(5, 1fr)';
-  for (let n = 1; n <= 45; n++) {
-    const c = el('div', 'rounded-lg text-center py-1 ' + (st.counts[n] ? 'bg-white/90 text-blue-800' : 'bg-black/25 text-white'));
-    c.append(el('b', 'block', n), el('span', 'text-xs', `${st.counts[n]}회`));
-    grid.append(c);
-  }
-  box.append(grid, el('div', 'leading-relaxed', `미출현 ${st.unseen.length}개: ${st.unseen.join(', ') || '없음'}`));
-  // 출현 횟수별 번호 묶음 (해당 번호가 있는 횟수만 표시)
-  const byCount = el('div', 'bg-black/15 rounded-xl p-2 flex flex-col gap-1.5');
+  box.append(el('div', 'leading-relaxed', `미출현 ${st.unseen.length}개: ${st.unseen.join(', ') || '없음'}`));
+  // 출현 횟수별 번호 (1회 이상 나온 횟수만, 미출현은 위 줄에 표시)
+  const byCount = el('div', 'leading-relaxed');
   byCount.id = 'byCount';
-  byCount.append(el('b', '', '출현 횟수별 번호'));
-  [...new Set(nums.map((n) => st.counts[n]))].sort((a, b) => a - b).forEach((k) => {
+  byCount.append(el('b', 'block', '출현 횟수별 번호'));
+  [...new Set(nums.map((n) => st.counts[n]))].filter((k) => k).sort((a, b) => a - b).forEach((k) => {
     const list = nums.filter((n) => st.counts[n] === k);
-    const row = el('div', 'rounded-lg bg-white/20 px-2 py-1 leading-relaxed');
-    row.append(el('b', 'block', `${k}회 출현 · ${list.length}개`), el('span', '', list.join(', ')));
-    byCount.append(row);
+    byCount.append(el('div', '', `${k}회 출현 · ${list.length}개: ${list.join(', ')}`));
   });
   box.append(byCount);
   const dist = distribution(st.recent);
-  box.append(distBlock('홀:짝 분포', dist.odd), distBlock('고:저 분포 (고 23~45 / 저 1~22)', dist.high), distBlock('총합 분포', dist.sum));
+  box.append(distBlock('홀:짝 분포', dist.odd), distBlock('고:저 분포 (고 23~45 / 저 1~22)', dist.high));
 }
 
 /* ---------- 로또 ---------- */
