@@ -435,6 +435,17 @@ function renderStats() {
     grid.append(c);
   }
   box.append(grid, el('div', 'leading-relaxed', `미출현 ${st.unseen.length}개: ${st.unseen.join(', ') || '없음'}`));
+  // 출현 횟수별 번호 묶음 (해당 번호가 있는 횟수만 표시)
+  const byCount = el('div', 'bg-black/15 rounded-xl p-2 flex flex-col gap-1.5');
+  byCount.id = 'byCount';
+  byCount.append(el('b', '', '출현 횟수별 번호'));
+  [...new Set(nums.map((n) => st.counts[n]))].sort((a, b) => a - b).forEach((k) => {
+    const list = nums.filter((n) => st.counts[n] === k);
+    const row = el('div', 'rounded-lg bg-white/20 px-2 py-1 leading-relaxed');
+    row.append(el('b', 'block', `${k}회 출현 · ${list.length}개`), el('span', '', list.join(', ')));
+    byCount.append(row);
+  });
+  box.append(byCount);
   const dist = distribution(st.recent);
   box.append(distBlock('홀:짝 분포', dist.odd), distBlock('고:저 분포 (고 23~45 / 저 1~22)', dist.high), distBlock('총합 분포', dist.sum));
 }
