@@ -153,9 +153,13 @@
           <div class="flex flex-col gap-2 pt-2">
             <div class="grid grid-cols-2 gap-2">
               <label class="label">확인할 회차 수<select id="statCount" class="field"><option value="5">5회</option><option value="10" selected>10회</option><option value="20">20회</option><option value="30">30회</option><option value="50">50회</option><option value="100">100회</option></select></label>
-              <label class="label">뽑기에 적용<select id="statMode" class="field"><option value="off" selected>적용 안 함</option><option value="exclude">미출현 제외</option><option value="include">미출현 1개+</option></select></label>
+              <label class="label">뽑기에 적용<select id="statMode" class="field"><option value="off" selected>적용 안 함</option><option value="exclude">미출현 제외</option><option value="include">미출현 1개+</option><option value="prevExclude">직전번호 제외</option><option value="prevInclude">직전번호 1개+</option></select></label>
             </div>
             <button id="btnStats" type="button" class="chip">최신 자료 불러오기</button>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="label">뜨거운 수 (회 이상)<input id="hotMin" type="number" inputmode="numeric" min="1" value="3" class="field"></label>
+              <label class="label">차가운 수 (회 이하)<input id="coldMax" type="number" inputmode="numeric" min="0" value="0" class="field"></label>
+            </div>
             <div id="statsBox" class="flex flex-col gap-2 text-sm"></div>
             <div id="fileWrap" class="flex flex-col gap-2 bg-black/15 rounded-xl p-3 text-sm" hidden>
               <b>자료 파일로 불러오기</b>
@@ -353,7 +357,35 @@ function getStats() {
   recent.forEach((d) => d.numbers.forEach((n) => counts[n]++));
   const unseen = [];
   for (let n = 1; n <= 45; n++) if (!counts[n]) unseen.push(n);
-  return { counts, unseen, latest: recent[0], first: recent[want - 1] };
+  return { counts, unseen, recent, latest: recent[0], first: recent[want - 1] };
+}
+
+function statsProblem() {
+  const want = +$('statCount').value;
+  return draws.length < want
+    ? `자료가 ${draws.length}회분뿐이라 ${want}회를 분석할 수 없습니다. 회차 수를 줄여 주세요.`
+    : '선택한 범위에 빠진 회차가 있어 통계를 만들 수 없습니다. 회차 수를 줄이거나 자료를 다시 불러와 주세요.';
+}
+
+// 선택한 회차의 홀짝 · 고저 · 총합 분포
+function distribution(list) {
+  const odd = {}, high = {}, sum = {};
+  list.forEach((d) => {
+    const o = d.numbers.filter((n) => n % 2).length, h = d.numbers.filter((n) => n > 22).length;
+    const t = d.numbers.reduce((a, n) => a + n, 0);
+    odd[`${o}:${6 - o}`] = (odd[`${o}:${6 - o}`] || 0) + 1;
+    high[`${h}:${6 - h}`] = (high[`${h}:${6 - h}`] || 0) + 1;
+    sum[t] = (sum[t] || 0) + 1;
+  });
+  return { odd, high, sum };
+}
+
+function distBlock(title, data) {
+  const wrap = el('div', 'bg-black/15 rounded-xl p-2'), grid = el('div', 'grid gap-1 mt-1');
+  grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
+  Object.keys(data).sort((a, b) => parseInt(a, 10) - parseInt(b, 10)).forEach((k) => grid.append(el('div', 'rounded-lg bg-white/20 text-center py-1', `${k} · ${data[k]}회`)));
+  wrap.append(el('b', '', title), grid);
+  return wrap;
 }
 
 function staleText(latest) {
@@ -367,10 +399,34 @@ function renderStats() {
   $('fileWrap').hidden = !statsError;
   if (!draws) { if (statsError) box.append(el('div', 'text-amber-100 whitespace-pre-line break-words', statsError)); return; }
   const st = getStats();
-  if (!st) return box.append(el('div', 'text-amber-100', '선택한 범위에 빠진 회차가 있어 통계를 만들 수 없습니다.'));
+  if (!st) return box.append(el('div', 'text-amber-100', statsProblem()));
   const date = st.latest.date;
   box.append(el('div', 'font-bold', `${st.first.draw_no}~${st.latest.draw_no}회 (최신 ${date}) · 보너스 번호 제외`));
   [staleText(st.latest), dataWarning].filter(Boolean).forEach((t) => box.append(el('div', 'text-amber-100', t)));
+  const prev = el('div', 'bg-black/15 rounded-xl p-2'), balls = el('div', 'flex justify-center gap-1.5 mt-1');
+  [...st.latest.numbers].sort((a, b) => a - b).forEach((n) => {
+    const b = el('span', 'w-9 h-9 rounded-full text-sm font-extrabold flex items-center justify-center shadow', n);
+    b.style.background = ballColor(n);
+    if (n <= 10) b.style.color = '#1f2937';
+    balls.append(b);
+  });
+  prev.append(el('b', '', `직전 회차 ${st.latest.draw_no}회 (${date})`), balls);
+  box.append(prev);
+
+  const hot = intOr('hotMin', 3), cold = intOr('coldMax', 0);
+  const nums = Array.from({ length: 45 }, (_, i) => i + 1);
+  if (cold < 0 || hot <= cold) box.append(el('div', 'text-amber-100', '분류 기준을 확인해 주세요. 뜨거운 수 기준은 차가운 수 기준보다 커야 합니다.'));
+  else {
+    const between = hot - cold > 1 ? (hot - cold === 2 ? `${cold + 1}회` : `${cold + 1}~${hot - 1}회`) : '해당 없음';
+    [[`🔥 뜨거운 수 (${hot}회 이상)`, (c) => c >= hot], [`🌤 미지근한 수 (${between})`, (c) => c > cold && c < hot], [`❄️ 차가운 수 (${cold === 0 ? '0회 = 미출현' : `${cold}회 이하`})`, (c) => c <= cold]]
+      .forEach(([title, test]) => {
+        const list = nums.filter((n) => test(st.counts[n]));
+        const row = el('div', 'bg-black/15 rounded-xl p-2 leading-relaxed');
+        row.append(el('b', 'block', `${title} · ${list.length}개`), el('span', '', list.join(', ') || '없음'));
+        box.append(row);
+      });
+  }
+
   const grid = el('div', 'grid gap-1');
   grid.style.gridTemplateColumns = 'repeat(5, 1fr)';
   for (let n = 1; n <= 45; n++) {
@@ -379,6 +435,8 @@ function renderStats() {
     grid.append(c);
   }
   box.append(grid, el('div', 'leading-relaxed', `미출현 ${st.unseen.length}개: ${st.unseen.join(', ') || '없음'}`));
+  const dist = distribution(st.recent);
+  box.append(distBlock('홀:짝 분포', dist.odd), distBlock('고:저 분포 (고 23~45 / 저 1~22)', dist.high), distBlock('총합 분포', dist.sum));
 }
 
 /* ---------- 로또 ---------- */
@@ -420,12 +478,18 @@ function buildConditions() {
   const statMode = $('statMode').value;
   if (statMode !== 'off') {
     const st = getStats();
-    if (!st) throw new Error('통계를 적용하려면 당첨번호 자료가 필요합니다.\n"최신 자료 불러오기"를 누르거나 "적용 안 함"으로 바꿔 주세요.');
-    const out = new Set(st.unseen);
-    if (statMode === 'include' && !out.size) throw new Error(`최근 ${$('statCount').value}회에는 미출현 번호가 없습니다.\n회차 수를 줄이거나 적용 방식을 바꿔 주세요.`);
-    list.push(statMode === 'exclude'
-      ? { name: '통계: 미출현 번호 제외', ok: (c) => !c.some((n) => out.has(n)) }
-      : { name: '통계: 미출현 번호 1개 이상', ok: (c) => c.some((n) => out.has(n)) });
+    if (!st) throw new Error(draws ? statsProblem() : '통계를 적용하려면 당첨번호 자료가 필요합니다.\n"최신 자료 불러오기"를 누르거나 "적용 안 함"으로 바꿔 주세요.');
+    const usePrev = statMode.startsWith('prev'), mustHave = statMode === 'include' || statMode === 'prevInclude';
+    const target = new Set(usePrev ? st.latest.numbers : st.unseen);
+    const label = usePrev ? `직전 회차(${st.latest.draw_no}회) 번호` : '미출현 번호';
+    if (mustHave && !target.size) throw new Error(`최근 ${$('statCount').value}회에는 미출현 번호가 없습니다.\n회차 수를 줄이거나 적용 방식을 바꿔 주세요.`);
+    if (!mustHave) {
+      const clash = parseLottoList('fixed', '고정수').filter((n) => target.has(n));
+      if (clash.length) throw new Error(`고정수 ${clash.join(', ')}은(는) ${label}입니다.\n고정수에서 지우거나 적용 방식을 바꿔 주세요.`);
+    }
+    list.push(mustHave
+      ? { name: `통계: ${label} 1개 이상`, ok: (c) => c.some((n) => target.has(n)) }
+      : { name: `통계: ${label} 제외`, ok: (c) => !c.some((n) => target.has(n)) });
   }
   return list;
 }
@@ -777,6 +841,8 @@ $('statsSummary').onclick = () => { tap(); if (!draws && !$('statsDetails').open
 $('btnStats').onclick = () => { tap(); loadStats(); };
 $('statsFile').onchange = (e) => loadStatsFile(e.target.files[0]);
 $('statCount').onchange = renderStats;
+$('hotMin').oninput = renderStats;
+$('coldMax').oninput = renderStats;
 $('statMode').onchange = () => { if ($('statMode').value !== 'off' && !draws) loadStats(); };
 $('btnCopy').onclick = copy;
 const closeReset = () => { $('resetDialog').hidden = true; };
