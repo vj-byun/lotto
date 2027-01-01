@@ -449,9 +449,11 @@ function renderStats() {
       });
   }
 
-  box.append(el('div', 'leading-relaxed', `미출현 ${st.unseen.length}개: ${st.unseen.join(', ') || '없음'}`));
+  const unseenBox = el('div', 'bg-black/15 rounded-xl p-2 leading-relaxed break-words', `미출현 ${st.unseen.length}개: ${st.unseen.join(', ') || '없음'}`);
+  unseenBox.id = 'unseenBox';
+  box.append(unseenBox);
   // 출현 횟수별 번호 (1회 이상 나온 횟수만, 미출현은 위 줄에 표시)
-  const byCount = el('div', 'leading-relaxed');
+  const byCount = el('div', 'bg-black/15 rounded-xl p-2 leading-relaxed break-words flex flex-col gap-1');
   byCount.id = 'byCount';
   byCount.append(el('b', 'block', '출현 횟수별 번호'));
   [...new Set(nums.map((n) => st.counts[n]))].filter((k) => k).sort((a, b) => a - b).forEach((k) => {
